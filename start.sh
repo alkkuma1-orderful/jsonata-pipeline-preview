@@ -9,7 +9,7 @@
 # No npm install or TypeScript compilation required - pure shell scripts.
 #
 # Usage:
-#   ./apps/platform-api/scripts/jsonataGenerator/start.sh [options]
+#   ./start.sh [options]
 #
 # Options:
 #   --skip-update            Skip git operations (shell script only)
@@ -24,7 +24,8 @@ set -e
 # Shared initialization (colors, SCRIPT_DIR, .env loading, API_URL)
 # shellcheck source=common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
-WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+# Standalone repo - workspace root is the script directory
+WORKSPACE_ROOT="$SCRIPT_DIR"
 EDI_MAPPINGS_DIR="$HOME/Development/edi-jsonata-mappings"
 EDI_MAPPINGS_REPO="git@github.com:Orderful/edi-jsonata-mappings.git"
 
@@ -50,9 +51,9 @@ if [[ "$SKIP_UPDATE" == "false" ]]; then
     echo "> Stage 1: Updating repositories..."
     echo ""
 
-    # Update orderful-workspace
-    echo "> Updating orderful-workspace..."
-    cd "$WORKSPACE_ROOT"
+    # Update this repository (jsonata-testing-framework)
+    echo "> Updating jsonata-testing-framework..."
+    cd "$SCRIPT_DIR"
 
     if [[ -d ".git" ]]; then
         # Check for uncommitted changes
