@@ -1,0 +1,11 @@
+# Ignore JSONata templates in data/ folder
+# These are pulled from external edi-jsonata-mappings repo via bootstrap script
+data/*.jsonata
+
+# Ignore downloaded guideline sets
+# These are downloaded via bootstrap script
+data/guideline-sets/
+
+
+# Vscode Configuration Files
+.vscode/

@@ -1,0 +1,683 @@
+#!/bin/bash
+#
+# CLI for JSONata Generator workflow
+#
+# RECOMMENDED: Use the shell script launcher instead of calling this directly:
+#   ./apps/platform-api/scripts/jsonataGenerator/start.sh
+#
+# The shell script (start.sh) implements a two-stage pattern:
+#   Stage 1: Updates git repos (shell script - rarely changes)
+#   Stage 2: Runs this CLI with fresh code (after git pull)
+#
+# This ensures you always run the latest version of the CLI code.
+#
+# This script:
+# 1. Verifies prerequisites (API connectivity check)
+# 2. Prompts for TOKEN if not set (or uses --token in non-interactive mode)
+# 3. Cleans up old JSONata templates and guideline sets (with prompt in interactive mode)
+# 4. Copies latest JSONata templates to data/ folder
+# 5. Downloads guideline sets (JSON + PDF)
+# 6. Prompts user to continue with AGENT.md workflow (or auto-continues in non-interactive mode)
+#
+# Usage:
+#   # Via shell script (recommended - ensures fresh code)
+#   ./apps/platform-api/scripts/jsonataGenerator/start.sh
+#
+#   # Direct invocation
+#   ./apps/platform-api/scripts/jsonataGenerator/cli.sh
+#
+#   # Non-interactive mode
+#   ./apps/platform-api/scripts/jsonataGenerator/cli.sh \
+#     --non-interactive \
+#     --token "your-token" \
+#     --guideline-sets 110503,109909
+#
+# Options:
+#   --guideline-sets <ids>   Comma-separated guideline set IDs to download (optional)
+#   --token <token>          Bearer token for API authentication (required in non-interactive mode)
+#   --non-interactive        Run without prompts (requires --token if not in env)
+#   --help, -h               Show usage information
+#
+
+set -e
+
+# Shared initialization (colors, SCRIPT_DIR, .env loading, API_URL)
+# shellcheck source=common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+# Configuration constants
+EDI_MAPPINGS_DIR="$HOME/Development/edi-jsonata-mappings"
+TEMPLATES_SOURCE_DIR="$EDI_MAPPINGS_DIR/jsonata-mappings/templates"
+DATA_DIR="$SCRIPT_DIR/data"
+GUIDELINE_SETS_DIR="$DATA_DIR/guideline-sets"
+
+# Default values
+INBOUND_850_GUIDELINE_SET_ID=""
+INBOUND_850_NAME_PREFIX=""
+OUTBOUND_GUIDELINE_SET_ID=""
+TOKEN_ARG=""
+NON_INTERACTIVE=false
+
+# Parse arguments
+print_usage() {
+    cat << EOF
+
+Usage:
+  ./apps/platform-api/scripts/jsonataGenerator/cli.sh [options]
+
+Options:
+  --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID (required for generating sample 850)
+  --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.)
+  --token <token>                  Bearer token for API authentication (required in non-interactive mode if not in env)
+  --non-interactive                Run without prompts - useful for CI/CD pipelines
+  --help, -h                       Show this help message
+
+Environment Variables:
+  TOKEN            Bearer token for API authentication
+  API_URL          API base URL (default: https://api.orderful.com)
+
+Examples:
+  # Recommended: Use the shell script launcher (ensures fresh code)
+  $ ./apps/platform-api/scripts/jsonataGenerator/start.sh
+
+  # Non-interactive mode for CI/CD
+  $ ./apps/platform-api/scripts/jsonataGenerator/start.sh \\
+      --non-interactive \\
+      --token "your-token" \\
+      --850-guideline-set 109909 \\
+      --outbound-guideline-set 110503
+
+  # Direct invocation
+  $ ./apps/platform-api/scripts/jsonataGenerator/cli.sh
+
+Workflow:
+  The start.sh script uses a two-stage pattern:
+  Stage 1 (shell): Updates git repos first
+  Stage 2 (shell): Runs this CLI with fresh code
+
+  This ensures you always run the latest version after git pull.
+
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --850-guideline-set)
+            INBOUND_850_GUIDELINE_SET_ID="$2"
+            shift 2
+            ;;
+        --outbound-guideline-set)
+            OUTBOUND_GUIDELINE_SET_ID="$2"
+            shift 2
+            ;;
+        --token)
+            TOKEN_ARG="$2"
+            shift 2
+            ;;
+        --non-interactive)
+            NON_INTERACTIVE=true
+            shift
+            ;;
+        --help|-h)
+            print_usage
+            exit 0
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
+
+# Apply CLI arg for token if provided
+if [[ -n "$TOKEN_ARG" ]]; then
+    TOKEN="$TOKEN_ARG"
+fi
+
+# ============================================
+# Core Functions
+# ============================================
+
+ensure_token() {
+    # Priority: CLI arg > env var > prompt (interactive only)
+    if [[ -n "$TOKEN" ]]; then
+        return 0
+    fi
+
+    # In non-interactive mode, TOKEN is required
+    if [[ "$NON_INTERACTIVE" == "true" ]]; then
+        echo -e "${RED}Error: TOKEN is required in non-interactive mode.${NC}"
+        echo "Set via environment variable or --token flag."
+        exit 1
+    fi
+
+    # Interactive mode: prompt user
+    echo "> TOKEN not found in environment"
+    echo "> You can set it in .env file or provide it now"
+    echo ""
+    read -rp "> Enter TOKEN (or press Enter to skip): " TOKEN
+
+    if [[ -n "$TOKEN" ]]; then
+        export TOKEN
+        echo -e "  ${GREEN}✓${NC} TOKEN set for this session"
+        echo ""
+        echo "  Tip: Add TOKEN to your .env file to avoid entering it each time"
+    else
+        echo -e "  ${YELLOW}Warning: Skipping TOKEN - API calls may fail${NC}"
+    fi
+}
+
+verify_prerequisites() {
+    echo ""
+    echo "> Step 1: Verifying prerequisites..."
+
+    local all_good=true
+
+    # Check jq (required for JSON parsing)
+    if command -v jq >/dev/null 2>&1; then
+        echo -e "  ${GREEN}✓${NC} jq is installed"
+    else
+        echo -e "  ${RED}Error: jq not found (required for JSON parsing)${NC}"
+        echo "     -> Install with: brew install jq"
+        all_good=false
+    fi
+
+    # Check claude CLI
+    if command -v claude >/dev/null 2>&1; then
+        echo -e "  ${GREEN}✓${NC} Claude CLI is installed"
+    else
+        echo -e "  ${YELLOW}Warning: Claude CLI not found${NC}"
+        echo "     -> Install from: https://docs.anthropic.com/en/docs/claude-code"
+        all_good=false
+    fi
+
+    # Check TOKEN
+    if [[ -z "$TOKEN" ]]; then
+        echo -e "  ${YELLOW}Warning: TOKEN not available${NC}"
+        echo "     -> Set TOKEN in your .env file or use --token flag"
+        all_good=false
+    else
+        echo -e "  ${GREEN}✓${NC} TOKEN is set"
+    fi
+
+    # Check API availability
+    echo "  -> Testing API connectivity ($API_URL)..."
+    local http_code
+    http_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 "$API_URL/v2/health/check" 2>/dev/null || echo "000")
+
+    if [[ "$http_code" != "000" && "$http_code" -lt 500 ]]; then
+        echo -e "  ${GREEN}✓${NC} Platform API is reachable"
+    else
+        echo -e "  ${YELLOW}Warning: Platform API is not reachable${NC}"
+        if [[ "$API_URL" == *"localhost"* ]]; then
+            echo "     -> Ensure platform-api is running: npm run start:platform"
+        else
+            echo "     -> Check your network connection and API_URL setting"
+        fi
+        all_good=false
+    fi
+
+    if [[ "$all_good" == "false" ]]; then
+        echo ""
+        echo -e "  ${YELLOW}Warning: Some prerequisites are missing${NC}"
+        echo "     You can still use the templates, but API calls will fail"
+    fi
+
+    # Return status for later use
+    if [[ "$all_good" == "true" ]]; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+cleanup_old_files() {
+    echo ""
+    echo "> Step 3: Checking for old files..."
+
+    local has_old_files=false
+    local jsonata_count=0
+    local guideline_count=0
+
+    # Check for old JSONata templates
+    if [[ -d "$DATA_DIR" ]]; then
+        jsonata_count=$(find "$DATA_DIR" -maxdepth 1 -name "*.jsonata" 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$jsonata_count" -gt 0 ]]; then
+            has_old_files=true
+        fi
+    fi
+
+    # Check for old guideline sets (each subdirectory is a guideline set)
+    if [[ -d "$GUIDELINE_SETS_DIR" ]]; then
+        guideline_count=$(find "$GUIDELINE_SETS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$guideline_count" -gt 0 ]]; then
+            has_old_files=true
+        fi
+    fi
+
+    if [[ "$has_old_files" == "false" ]]; then
+        echo -e "  ${GREEN}✓${NC} No old files to clean up"
+        return
+    fi
+
+    echo "  -> Found old files:"
+    if [[ "$jsonata_count" -gt 0 ]]; then
+        echo "    - $jsonata_count JSONata template(s)"
+    fi
+    if [[ "$guideline_count" -gt 0 ]]; then
+        echo "    - $guideline_count guideline set(s)"
+    fi
+
+    local should_cleanup=false
+
+    if [[ "$NON_INTERACTIVE" == "true" ]]; then
+        echo "  -> Auto-cleanup enabled (non-interactive mode)"
+        should_cleanup=true
+    else
+        echo ""
+        read -rp "> Remove old files? (Y/N): " answer
+        if [[ "$(echo "$answer" | tr '[:upper:]' '[:lower:]')" == "y" ]]; then
+            should_cleanup=true
+        fi
+    fi
+
+    if [[ "$should_cleanup" == "false" ]]; then
+        echo -e "  ${YELLOW}Warning: Skipping cleanup - old files will be overwritten${NC}"
+        return
+    fi
+
+    # Perform cleanup
+    echo "  -> Cleaning up old files..."
+
+    # Remove old JSONata templates
+    if [[ "$jsonata_count" -gt 0 && -d "$DATA_DIR" ]]; then
+        find "$DATA_DIR" -maxdepth 1 -name "*.jsonata" -delete 2>/dev/null || true
+        echo -e "    ${GREEN}✓${NC} Removed $jsonata_count JSONata template(s)"
+    fi
+
+    # Remove old guideline sets
+    if [[ "$guideline_count" -gt 0 && -d "$GUIDELINE_SETS_DIR" ]]; then
+        rm -rf "${GUIDELINE_SETS_DIR:?}"/* 2>/dev/null || true
+        echo -e "    ${GREEN}✓${NC} Removed $guideline_count guideline set(s)"
+    fi
+
+    echo -e "  ${GREEN}✓${NC} Cleanup complete"
+}
+
+copy_templates() {
+    echo ""
+    echo "> Step 4: Copying JSONata templates..."
+
+    # Verify source directory exists
+    if [[ ! -d "$TEMPLATES_SOURCE_DIR" ]]; then
+        echo -e "${RED}Error: Templates directory not found: $TEMPLATES_SOURCE_DIR${NC}"
+        exit 1
+    fi
+
+    # Ensure data directory exists
+    if [[ ! -d "$DATA_DIR" ]]; then
+        echo "  -> Creating data directory: $DATA_DIR"
+        mkdir -p "$DATA_DIR"
+    fi
+
+    # Find all .jsonata files in source
+    local template_count
+    template_count=$(find "$TEMPLATES_SOURCE_DIR" -maxdepth 1 -name "*.jsonata" 2>/dev/null | wc -l | tr -d ' ')
+
+    if [[ "$template_count" -eq 0 ]]; then
+        echo -e "${RED}Error: No .jsonata files found in $TEMPLATES_SOURCE_DIR${NC}"
+        exit 1
+    fi
+
+    echo "  -> Found $template_count template(s)"
+
+    # Copy each template
+    for file in "$TEMPLATES_SOURCE_DIR"/*.jsonata; do
+        if [[ -f "$file" ]]; then
+            local filename
+            filename=$(basename "$file")
+            echo "  -> Copying $filename..."
+            cp "$file" "$DATA_DIR/"
+            local size
+            size=$(du -k "$DATA_DIR/$filename" | cut -f1)
+            echo -e "    ${GREEN}✓${NC} ${size} KB"
+        fi
+    done
+
+    echo -e "  ${GREEN}✓${NC} All templates copied"
+}
+
+prompt_for_guideline_sets() {
+    if [[ "$NON_INTERACTIVE" == "true" ]]; then
+        return
+    fi
+
+    echo ""
+    echo "> Download Guideline Sets"
+    echo "> ========================"
+    echo ""
+
+    # First, ask for the 850 guideline set ID
+    if [[ -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
+        echo "> First, enter the 850 (Purchase Order) guideline set ID."
+        echo "> This is used to generate sample inbound 850 transactions."
+        echo "> Example: 109909"
+        echo ""
+        read -rp "> 850 Guideline set ID: " input_850
+
+        if [[ -z "$input_850" ]]; then
+            echo -e "  ${YELLOW}Warning: No 850 guideline set ID provided${NC}"
+            echo "  -> You will need to provide this later for testing transformations"
+        else
+            INBOUND_850_GUIDELINE_SET_ID="$input_850"
+            echo -e "  ${GREEN}✓${NC} 850 guideline set ID: $INBOUND_850_GUIDELINE_SET_ID"
+        fi
+        echo ""
+    fi
+
+    # Then, ask for the outbound guideline set ID and transaction type
+    if [[ -z "$OUTBOUND_GUIDELINE_SET_ID" ]]; then
+        echo "> Now enter the outbound guideline set ID."
+        echo "> This is the outbound transaction type (855, 856, 810)"
+        echo "> Example: 110503"
+        echo ""
+        read -rp "> Outbound guideline set ID: " input_outbound
+
+        if [[ -z "$input_outbound" ]]; then
+            echo -e "  ${YELLOW}Warning: No outbound guideline set ID provided${NC}"
+        else
+            OUTBOUND_GUIDELINE_SET_ID="$input_outbound"
+            echo -e "  ${GREEN}✓${NC} Outbound guideline set ID: $OUTBOUND_GUIDELINE_SET_ID"
+        fi
+    fi
+}
+
+# Downloads a guideline set (JSON + PDF) by ID.
+# Usage: download_guideline_set <id> <label> <fallback_prefix>
+#   id:              guideline set ID
+#   label:           human-readable label for log messages (e.g. "outbound", "850")
+#   fallback_prefix: prefix used if name lookup fails (e.g. "outbound", "850")
+# Outputs the resolved name_prefix to stdout (capture with $()).
+download_guideline_set() {
+    local id="$1"
+    local label="$2"
+    local fallback_prefix="$3"
+
+    echo ""
+    echo "> Downloading $label guideline set..."
+
+    # Ensure guideline-sets directory exists
+    mkdir -p "$GUIDELINE_SETS_DIR"
+
+    if [[ -z "$TOKEN" ]]; then
+        echo -e "  ${YELLOW}Warning: TOKEN not set, skipping $label guideline download${NC}"
+        return
+    fi
+
+    # Get filesystem-friendly name from guideline set metadata
+    echo "  -> Fetching guideline set metadata..."
+    local name_prefix
+    name_prefix=$("$SCRIPT_DIR/getGuidelines.sh" \
+        -g "$id" \
+        -u "$API_URL" \
+        -k "$TOKEN" \
+        --get-name 2>/dev/null) || name_prefix=""
+
+    if [[ -z "$name_prefix" ]]; then
+        echo -e "  ${YELLOW}Warning: Could not fetch guideline set name, using '${fallback_prefix}_$id' as prefix${NC}"
+        name_prefix="${fallback_prefix}_$id"
+    else
+        echo -e "  ${GREEN}✓${NC} Guideline set name: $name_prefix"
+    fi
+
+    local guideline_dir="$GUIDELINE_SETS_DIR/$name_prefix"
+    mkdir -p "$guideline_dir"
+
+    # Download JSON
+    echo "  -> Downloading guideline $id JSON..."
+    local http_code
+
+    http_code=$(curl -s -o "$guideline_dir/$id.json" -w "%{http_code}" \
+        -H "Authorization: Bearer $TOKEN" \
+        --connect-timeout 10 \
+        "$API_URL/v2/guideline-sets/$id/guidelines" 2>/dev/null || echo "000")
+
+    if [[ "$http_code" == "200" ]]; then
+        if [[ -f "$guideline_dir/$id.json" ]] && jq -e '. | length' "$guideline_dir/$id.json" > /dev/null 2>&1; then
+            local guideline_count
+            guideline_count=$(jq '. | length' "$guideline_dir/$id.json" 2>/dev/null || echo "0")
+            echo -e "    ${GREEN}✓${NC} JSON saved ($guideline_count guidelines)"
+        else
+            echo -e "    ${YELLOW}Warning: Invalid JSON response for guideline $id${NC}"
+            rm -f "$guideline_dir/$id.json"
+        fi
+    elif [[ "$http_code" == "401" || "$http_code" == "403" ]]; then
+        echo -e "  ${YELLOW}Warning: Authentication failed for guideline $id: Check TOKEN${NC}"
+        rm -f "$guideline_dir/$id.json"
+    elif [[ "$http_code" == "404" ]]; then
+        echo -e "  ${YELLOW}Warning: Guideline set $id not found: Verify the guideline set ID${NC}"
+        rm -f "$guideline_dir/$id.json"
+    else
+        echo -e "  ${YELLOW}Warning: Failed to download $label guideline $id JSON (HTTP $http_code)${NC}"
+        rm -f "$guideline_dir/$id.json"
+    fi
+
+    # Download PDF
+    echo "  -> Downloading guideline $id PDF..."
+    http_code=$(curl -s -o "$guideline_dir/$id.pdf" -w "%{http_code}" \
+        -H "Authorization: Bearer $TOKEN" \
+        --connect-timeout 15 \
+        "$API_URL/v2/guideline-sets/$id/download" 2>/dev/null || echo "000")
+
+    if [[ "$http_code" == "200" && -f "$guideline_dir/$id.pdf" ]]; then
+        local pdf_size
+        pdf_size=$(du -k "$guideline_dir/$id.pdf" | cut -f1)
+        if [[ "$pdf_size" -gt 0 ]]; then
+            echo -e "    ${GREEN}✓${NC} PDF saved (${pdf_size} KB)"
+        else
+            echo -e "    ${YELLOW}Warning: Downloaded PDF file is empty${NC}"
+            rm -f "$guideline_dir/$id.pdf"
+        fi
+    else
+        echo -e "  ${YELLOW}Warning: Failed to download $label guideline $id PDF (HTTP $http_code)${NC}"
+        rm -f "$guideline_dir/$id.pdf"
+    fi
+
+    local label_capitalized
+    label_capitalized="$(echo "$label" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+    echo -e "  ${GREEN}✓${NC} $label_capitalized guideline set downloaded to: $name_prefix/"
+
+    # Return the resolved name prefix via a global variable
+    # (bash functions can't return strings, and stdout is used for logging)
+    _DOWNLOAD_NAME_PREFIX="$name_prefix"
+}
+
+generate_850_sample() {
+    if [[ -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
+        return
+    fi
+
+    echo ""
+    echo "> Generating 850 sample transaction..."
+
+    # Determine output path based on the name prefix from download_guideline_set
+    local output_path="$GUIDELINE_SETS_DIR/${INBOUND_850_NAME_PREFIX:-850_$INBOUND_850_GUIDELINE_SET_ID}/850_sample.edi"
+
+    if "$SCRIPT_DIR/generate850.sh" \
+        -g "$INBOUND_850_GUIDELINE_SET_ID" \
+        -u "$API_URL" \
+        -k "$TOKEN" \
+        -o "$output_path"; then
+        echo -e "  ${GREEN}✓${NC} 850 sample generation complete"
+    else
+        echo -e "  ${RED}Error: Failed to generate 850 sample${NC}"
+        exit 1
+    fi
+}
+
+display_usage_instructions() {
+    echo ""
+    echo "> Step 6: Usage Instructions"
+    echo "> ========================="
+    echo ""
+
+    echo "Available templates in data/:"
+    for f in "$DATA_DIR"/*.jsonata; do
+        if [[ -f "$f" ]]; then
+            echo "  - $(basename "$f")"
+        fi
+    done
+
+    # Check if any guideline sets were downloaded
+    if [[ -d "$GUIDELINE_SETS_DIR" ]]; then
+        local guideline_dirs
+        guideline_dirs=$(find "$GUIDELINE_SETS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)
+        if [[ -n "$guideline_dirs" ]]; then
+            echo ""
+            echo "Downloaded guideline sets:"
+            for dir in $guideline_dirs; do
+                echo "  - $(basename "$dir")"
+            done
+        fi
+    fi
+
+    echo ""
+    echo "Next steps:"
+    echo "  1. Read the workflow guide:"
+    echo "     -> apps/platform-api/scripts/jsonataGenerator/AGENT.md"
+    echo ""
+    echo "  2. Test a transformation:"
+    echo "     ./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \\"
+    echo "       -g <OUTBOUND_GUIDELINE_SET_ID> \\"
+    echo "       -i <INBOUND_850_GUIDELINE_SET_ID> \\"
+    echo "       -e ./apps/platform-api/scripts/jsonataGenerator/data/sample_855.jsonata"
+    echo ""
+    echo "  3. Get guideline details:"
+    echo "     ./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \\"
+    echo "       -g <GUIDELINE_SET_ID>"
+    echo ""
+    echo "  Tip: Run this workflow again with:"
+    echo "     ./apps/platform-api/scripts/jsonataGenerator/start.sh"
+    echo ""
+}
+
+prompt_to_continue() {
+    if [[ "$NON_INTERACTIVE" == "true" ]]; then
+        echo ""
+        echo -e "> ${GREEN}Running in non-interactive mode - continuing automatically${NC}"
+        return 0
+    fi
+
+    echo ""
+    echo "> ========================================"
+    echo "> Bootstrap Complete - Review Point"
+    echo "> ========================================"
+    echo ""
+
+    # Show what was fetched
+    echo "> All files have been fetched:"
+    echo "  - JSONata templates copied to data/"
+
+    if [[ -d "$GUIDELINE_SETS_DIR" ]]; then
+        local guideline_count
+        guideline_count=$(find "$GUIDELINE_SETS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$guideline_count" -gt 0 ]]; then
+            echo "  - Downloaded $guideline_count guideline set(s) with PDFs"
+        fi
+    fi
+
+    echo "  - API connectivity verified"
+    echo ""
+    echo "> Take this opportunity to:"
+    echo "  - Review guideline PDFs (data/guideline-sets/<id>/<id>.pdf)"
+    echo "  - Check guideline JSON files (data/guideline-sets/<id>/<id>.json)"
+    echo "  - Examine JSONata template files"
+    echo ""
+
+    read -rp "> Ready to proceed with AGENT.md workflow? (Y/N): " answer
+
+    if [[ "$(echo "$answer" | tr '[:upper:]' '[:lower:]')" != "y" ]]; then
+        echo ""
+        echo "> Bootstrap completed. Files are ready for when you return."
+        echo "> Run this script again when ready to continue."
+        exit 0
+    fi
+
+    return 0
+}
+
+# ============================================
+# Main Function
+# ============================================
+
+main() {
+    echo "> JSONata Generator Bootstrap"
+    echo "> ============================="
+    if [[ "$NON_INTERACTIVE" == "true" ]]; then
+        echo "> Mode: Non-interactive"
+    fi
+    echo ""
+
+    # Step 1: Verify prerequisites
+    local prerequisites_ok=true
+    verify_prerequisites || prerequisites_ok=false
+
+    # Step 2: Ensure TOKEN is available
+    ensure_token
+
+    # Step 3: Cleanup old files
+    cleanup_old_files
+
+    # Step 4: Copy templates
+    copy_templates
+
+    if [[ "$prerequisites_ok" == "false" && "$NON_INTERACTIVE" == "true" ]]; then
+        echo -e "${RED}Error: Prerequisites not met in non-interactive mode.${NC}"
+        echo "Ensure TOKEN is set and API is running."
+        exit 1
+    fi
+
+    if [[ "$prerequisites_ok" == "false" && "$NON_INTERACTIVE" == "false" ]]; then
+        echo ""
+        echo -e "> ${YELLOW}Warning: Prerequisites not met. Fix issues above before continuing.${NC}"
+        exit 1
+    fi
+
+    # Step 5: Parse and download guideline sets
+    if [[ -z "$OUTBOUND_GUIDELINE_SET_ID" && -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
+        prompt_for_guideline_sets
+    fi
+
+    # Download 850 guideline set first
+    if [[ -n "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
+        download_guideline_set "$INBOUND_850_GUIDELINE_SET_ID" "850" "850"
+        INBOUND_850_NAME_PREFIX="$_DOWNLOAD_NAME_PREFIX"
+    fi
+
+    # Download outbound guideline set
+    if [[ -n "$OUTBOUND_GUIDELINE_SET_ID" ]]; then
+        download_guideline_set "$OUTBOUND_GUIDELINE_SET_ID" "outbound" "outbound"
+    fi
+
+    # Generate 850 sample transaction
+    if [[ -n "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
+        generate_850_sample
+    fi
+
+    # Step 6: Display usage
+    display_usage_instructions
+
+    echo -e "> ${GREEN}Bootstrap complete!${NC}"
+
+    # Prompt to continue with workflow
+    prompt_to_continue
+
+    echo ""
+    echo "> Launching Claude with AGENT.md workflow..."
+    echo ""
+
+    local agent_md_path="$SCRIPT_DIR/AGENT.md"
+    exec claude "Read and follow the workflow in $agent_md_path"
+}
+
+# Execute main
+main

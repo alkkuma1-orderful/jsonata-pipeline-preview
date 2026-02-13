@@ -1,0 +1,2 @@
+# This file ensures the data/ directory is tracked in git
+# The directory will be populated with JSONata templates by the bootstrap script
