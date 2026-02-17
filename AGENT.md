@@ -5,7 +5,7 @@
 **IMPORTANT**: This workflow assumes bootstrap has been completed. Bootstrap is run automatically before reaching this point, but if you're starting fresh:
 
 ```bash
-./apps/platform-api/scripts/jsonataGenerator/start.sh
+./start.sh
 ```
 
 Bootstrap fetches all required files (templates, guideline sets) and pauses for your review before proceeding to this workflow.
@@ -31,7 +31,7 @@ Iteratively test and fix a JSONata transformation until it passes all guideline 
 
 Before starting, you need:
 
-1. **JSONata Expression File Path** - The JSONata file to test (e.g., `./apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
+1. **JSONata Expression File Path** - The JSONata file to test (e.g., `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
 2. **Outbound Guideline Set ID** (`-g`) - The guideline set ID to validate the output against
 3. **Inbound 850 Guideline Set ID** (`-i`) - The guideline set ID for generating the inbound 850 purchase order
 
@@ -87,7 +87,7 @@ The JSONata transformation receives:
 Execute the test command:
 
 ```bash
-./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \
+./testTransformation.sh \
   -g <OUTBOUND_GUIDELINE_SET_ID> \
   -i <INBOUND_850_GUIDELINE_SET_ID> \
   -e <PATH_TO_JSONATA_FILE>
@@ -96,10 +96,10 @@ Execute the test command:
 Example:
 
 ```bash
-./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \
+./testTransformation.sh \
   -g 110503 \
   -i 109909 \
-  -e ./apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
+  -e ./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
 ```
 
 The command outputs JSON directly containing the results and summary.
@@ -242,11 +242,11 @@ To understand guideline requirements, use the `getGuidelines.sh` script:
 
 ```bash
 # Get all guideline details
-./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \
+./getGuidelines.sh \
   -g <GUIDELINE_SET_ID>
 
 # Or filter by path using EDI segment notation (e.g., BAK02, PO106, ACK01)
-./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \
+./getGuidelines.sh \
   -g <GUIDELINE_SET_ID> \
   -f <EDI_segment_name>
 ```
@@ -286,11 +286,11 @@ If the API fails, inform the user of the error and what's needed to proceed (e.g
 Create a new JSONata file specific to the guideline set being tested. Write the fixed transformation to:
 
 ```
-apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/<TYPE>_<GUIDELINE_SET_ID>/<TRANSACTION_TYPE>.jsonata
+./data/guideline-sets/<TYPE>_<GUIDELINE_SET_ID>/<TRANSACTION_TYPE>.jsonata
 ```
 
 For example, if testing guideline set `110503` for an 855 transaction, write to the existing guideline set directory:
-`apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
+`./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
 
 **Important**: Do NOT modify the original template files in `data/` (e.g., `data/855.template.jsonata`). These serve as base templates. Always create guideline-specific versions under the appropriate `guideline-sets/<type>_<id>/` directory.
 
@@ -495,7 +495,7 @@ When filtering with `getGuidelines.sh`, use EDI segment names:
 
 ### Files
 
-- **JSONata Expression**: Guideline-specific file (e.g., `apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
+- **JSONata Expression**: Guideline-specific file (e.g., `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
 - **Test Blueprints**: [testTransformation/data/testBlueprints/](../../src/modules/testTransformation/data/testBlueprints/)
 
 ### Shell Scripts
@@ -520,9 +520,9 @@ All API interactions should be done through these shell scripts:
 # cat data/guideline-sets/850_from_orgill_orgillinc_v1.0/850_sample.edi
 
 # Iteration 1: Initial test
-./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \
+./testTransformation.sh \
   -g 110503 -i 109909 \
-  -e ./apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
+  -e ./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
 
 # Output JSON shows summary:
 #   "accuracyScore": 90.48, "successBlueprints": 0, "failedBlueprints": 8, "validationErrors": 42
@@ -534,7 +534,7 @@ All API interactions should be done through these shell scripts:
 # - unitPrice: Element is mandatory
 
 # Fix 1: Check guidelines for valid acknowledgmentTypeCode values (use EDI path)
-./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \
+./getGuidelines.sh \
   -g 110503 \
   -f BAK02
 
@@ -546,9 +546,9 @@ All API interactions should be done through these shell scripts:
 # Fix 4: Add unitPrice mapping from input or 850 context
 
 # Iteration 2: Test again
-./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \
+./testTransformation.sh \
   -g 110503 -i 109909 \
-  -e ./apps/platform-api/scripts/jsonataGenerator/data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
+  -e ./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
 
 # Output JSON shows summary:
 #   "accuracyScore": 98.81, "successBlueprints": 7, "failedBlueprints": 1, "validationErrors": 1

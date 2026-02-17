@@ -25,16 +25,11 @@ YELLOW='\033[1;33m'
 # shellcheck disable=SC2034
 NC='\033[0m' # No Color
 
-# Load .env file if it exists (local .env takes precedence over workspace root)
+# Load .env file if it exists
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
     set -a
     # shellcheck source=/dev/null
     source "$SCRIPT_DIR/.env"
-    set +a
-elif [[ -f "$SCRIPT_DIR/../../../../.env" ]]; then
-    set -a
-    # shellcheck source=/dev/null
-    source "$SCRIPT_DIR/../../../../.env"
     set +a
 fi
 

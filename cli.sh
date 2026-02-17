@@ -3,7 +3,7 @@
 # CLI for JSONata Generator workflow
 #
 # RECOMMENDED: Use the shell script launcher instead of calling this directly:
-#   ./apps/platform-api/scripts/jsonataGenerator/start.sh
+#   ./start.sh
 #
 # The shell script (start.sh) implements a two-stage pattern:
 #   Stage 1: Updates git repos (shell script - rarely changes)
@@ -21,13 +21,13 @@
 #
 # Usage:
 #   # Via shell script (recommended - ensures fresh code)
-#   ./apps/platform-api/scripts/jsonataGenerator/start.sh
+#   ./start.sh
 #
 #   # Direct invocation
-#   ./apps/platform-api/scripts/jsonataGenerator/cli.sh
+#   ./cli.sh
 #
 #   # Non-interactive mode
-#   ./apps/platform-api/scripts/jsonataGenerator/cli.sh \
+#   ./cli.sh \
 #     --non-interactive \
 #     --token "your-token" \
 #     --guideline-sets 110503,109909
@@ -63,7 +63,7 @@ print_usage() {
     cat << EOF
 
 Usage:
-  ./apps/platform-api/scripts/jsonataGenerator/cli.sh [options]
+  ./cli.sh [options]
 
 Options:
   --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID (required for generating sample 850)
@@ -78,17 +78,17 @@ Environment Variables:
 
 Examples:
   # Recommended: Use the shell script launcher (ensures fresh code)
-  $ ./apps/platform-api/scripts/jsonataGenerator/start.sh
+  $ ./start.sh
 
   # Non-interactive mode for CI/CD
-  $ ./apps/platform-api/scripts/jsonataGenerator/start.sh \\
+  $ ./start.sh \\
       --non-interactive \\
       --token "your-token" \\
       --850-guideline-set 109909 \\
       --outbound-guideline-set 110503
 
   # Direct invocation
-  $ ./apps/platform-api/scripts/jsonataGenerator/cli.sh
+  $ ./cli.sh
 
 Workflow:
   The start.sh script uses a two-stage pattern:
@@ -128,9 +128,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Apply CLI arg for token if provided
+# Apply CLI arg for token if provided and export for child processes
 if [[ -n "$TOKEN_ARG" ]]; then
     TOKEN="$TOKEN_ARG"
+    export TOKEN
+elif [[ -n "$TOKEN" ]]; then
+    # Ensure existing TOKEN is exported for child processes
+    export TOKEN
 fi
 
 # ============================================
@@ -543,20 +547,20 @@ display_usage_instructions() {
     echo ""
     echo "Next steps:"
     echo "  1. Read the workflow guide:"
-    echo "     -> apps/platform-api/scripts/jsonataGenerator/AGENT.md"
+    echo "     -> ./AGENT.md"
     echo ""
     echo "  2. Test a transformation:"
-    echo "     ./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \\"
+    echo "     ./testTransformation.sh \\"
     echo "       -g <OUTBOUND_GUIDELINE_SET_ID> \\"
     echo "       -i <INBOUND_850_GUIDELINE_SET_ID> \\"
-    echo "       -e ./apps/platform-api/scripts/jsonataGenerator/data/sample_855.jsonata"
+    echo "       -e ./data/sample_855.jsonata"
     echo ""
     echo "  3. Get guideline details:"
-    echo "     ./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \\"
+    echo "     ./getGuidelines.sh \\"
     echo "       -g <GUIDELINE_SET_ID>"
     echo ""
     echo "  Tip: Run this workflow again with:"
-    echo "     ./apps/platform-api/scripts/jsonataGenerator/start.sh"
+    echo "     ./start.sh"
     echo ""
 }
 
@@ -617,12 +621,22 @@ main() {
     fi
     echo ""
 
-    # Step 1: Verify prerequisites
+    # Step 1: Verify prerequisites (initial check - TOKEN may be missing)
     local prerequisites_ok=true
     verify_prerequisites || prerequisites_ok=false
 
-    # Step 2: Ensure TOKEN is available
+    # Step 2: Ensure TOKEN is available (prompt if needed)
     ensure_token
+
+    # Re-evaluate prerequisites if TOKEN was the only issue
+    # (TOKEN is now set after ensure_token prompt)
+    if [[ "$prerequisites_ok" == "false" && -n "$TOKEN" ]]; then
+        # Re-run prerequisite check now that TOKEN is available
+        echo ""
+        echo "> Re-checking prerequisites with TOKEN..."
+        prerequisites_ok=true
+        verify_prerequisites || prerequisites_ok=false
+    fi
 
     # Step 3: Cleanup old files
     cleanup_old_files
