@@ -150,6 +150,26 @@ if [[ -z "${TOKEN:-}" ]] && [[ ! -f ".env" ]]; then
     echo ""
 fi
 
+# Ensure Claude CLI config files exist on host (prevents Docker mount errors)
+CLAUDE_CONFIG_DIR="$HOME/.claude"
+CLAUDE_GLOBAL_CONFIG="$HOME/.claude.json"
+
+if [[ ! -d "$CLAUDE_CONFIG_DIR" ]]; then
+    echo -e "${YELLOW}Note: Claude CLI config directory (~/.claude) not found${NC}"
+    echo "  Creating it so Docker volume mount works..."
+    mkdir -p "$CLAUDE_CONFIG_DIR"
+    echo ""
+fi
+
+if [[ ! -f "$CLAUDE_GLOBAL_CONFIG" ]]; then
+    echo -e "${YELLOW}Note: Claude CLI global config (~/.claude.json) not found${NC}"
+    echo "  Creating empty file so Docker volume mount works..."
+    echo "{}" > "$CLAUDE_GLOBAL_CONFIG"
+    echo "  On first run, Claude Code will prompt you to authenticate."
+    echo "  Your OAuth session will persist to ~/.claude.json for future runs."
+    echo ""
+fi
+
 # Build image if it doesn't exist
 if ! docker images --format "{{.Repository}}" | grep -q "orderful/jsonata-testing-framework"; then
     echo "> Building Docker image (first run)..."

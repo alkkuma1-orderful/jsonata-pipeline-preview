@@ -40,6 +40,11 @@ COPY --chown=orderful:orderful AGENT.md ./
 # Create data directory (will be mounted as volume)
 RUN mkdir -p /app/data/guideline-sets && chown -R orderful:orderful /app/data
 
+# Create Claude CLI config directories so volume mounts work even if host files don't exist
+RUN mkdir -p /home/orderful/.claude && \
+    touch /home/orderful/.claude.json && \
+    chown -R orderful:orderful /home/orderful/.claude /home/orderful/.claude.json
+
 # Make scripts executable
 RUN chmod +x *.sh
 

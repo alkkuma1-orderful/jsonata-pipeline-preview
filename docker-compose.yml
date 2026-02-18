@@ -42,13 +42,19 @@ services:
       # Mount edi-jsonata-mappings from host (cloned by docker-run.sh)
       # This uses the user's local git setup instead of cloning inside Docker
       - ~/Development/edi-jsonata-mappings:/home/orderful/Development/edi-jsonata-mappings:ro
+      # Mount Claude CLI config from host so users don't have to reconfigure
+      # ~/.claude/ contains settings.json, CLAUDE.md, and other preferences (read-only)
+      # ~/.claude.json contains OAuth session and global state (read-write so auth persists)
+      # On Linux, Claude Code stores OAuth tokens in ~/.claude.json directly.
+      # On first run inside Docker, the user authenticates once and tokens persist to host.
+      # On Windows (via Docker Desktop), ~ maps to %USERPROFILE%
+      - ~/.claude:/home/orderful/.claude
+      - ~/.claude.json:/home/orderful/.claude.json
 
     # Pass through environment variables
     environment:
       - TOKEN=${TOKEN:-}
       - API_URL=${API_URL:-https://api.orderful.com}
-      # Anthropic API key for Claude CLI
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       # Ensure colored output works in Docker
       - TERM=xterm-256color
 
@@ -62,7 +68,3 @@ services:
     # Network access for API calls
     network_mode: bridge
 
-# Named volumes for better data management (alternative to bind mount)
-# Uncomment if you prefer Docker-managed volumes over bind mounts
-# volumes:
-#   jsonata-data:

@@ -162,6 +162,28 @@ if (-not $TokenSet -and -not $EnvFileExists) {
     Write-Host ""
 }
 
+# Ensure Claude CLI config files exist on host (prevents Docker mount errors)
+# Docker Compose mounts ~/.claude and ~/.claude.json into the container.
+# If these don't exist, Docker will create them as directories, breaking things.
+$ClaudeConfigDir = Join-Path $env:USERPROFILE ".claude"
+$ClaudeGlobalConfig = Join-Path $env:USERPROFILE ".claude.json"
+
+if (-not (Test-Path $ClaudeConfigDir)) {
+    Write-Host "Note: Claude CLI config directory (~/.claude) not found" -ForegroundColor Yellow
+    Write-Host "  Creating it so Docker volume mount works..."
+    New-Item -ItemType Directory -Path $ClaudeConfigDir -Force | Out-Null
+    Write-Host ""
+}
+
+if (-not (Test-Path $ClaudeGlobalConfig)) {
+    Write-Host "Note: Claude CLI global config (~/.claude.json) not found" -ForegroundColor Yellow
+    Write-Host "  Creating empty file so Docker volume mount works..."
+    Set-Content -Path $ClaudeGlobalConfig -Value "{}"
+    Write-Host "  On first run, Claude Code will prompt you to authenticate."
+    Write-Host "  Your OAuth session will persist to ~/.claude.json for future runs."
+    Write-Host ""
+}
+
 # Build image if it doesn't exist
 $ImageExists = docker images --format "{{.Repository}}" | Select-String -Pattern "orderful/jsonata-testing-framework" -Quiet
 if (-not $ImageExists) {
