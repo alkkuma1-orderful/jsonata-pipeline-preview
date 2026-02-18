@@ -104,6 +104,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# Strip "Bearer " prefix if provided (avoid "Bearer Bearer <token>" in headers)
+TOKEN="${TOKEN#Bearer }"
+
 # Validate required arguments
 if [[ -z "$TOKEN" ]]; then
     echo -e "${RED}Error: Bearer token is required. Set TOKEN env var or use --token (-k)${NC}"

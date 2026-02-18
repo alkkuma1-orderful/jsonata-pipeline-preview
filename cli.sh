@@ -137,11 +137,12 @@ done
 # Apply CLI arg for token if provided and export for child processes
 if [[ -n "$TOKEN_ARG" ]]; then
     TOKEN="$TOKEN_ARG"
-    export TOKEN
 elif [[ -n "$TOKEN" ]]; then
-    # Ensure existing TOKEN is exported for child processes
-    export TOKEN
+    : # TOKEN already set from env
 fi
+# Strip "Bearer " prefix if provided (avoid "Bearer Bearer <token>" in headers)
+TOKEN="${TOKEN#Bearer }"
+export TOKEN
 
 # Apply CLI arg for org ID if provided and export for child processes
 if [[ -n "$ORG_ID_ARG" ]]; then
