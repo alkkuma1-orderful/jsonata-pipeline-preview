@@ -10,3 +10,4 @@ data/guideline-sets/
 # Vscode Configuration Files
 .vscode/
 .backup/
+.env
