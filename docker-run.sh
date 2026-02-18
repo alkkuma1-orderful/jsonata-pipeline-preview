@@ -21,18 +21,10 @@
 
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Shared initialization (colors, SCRIPT_DIR, .env loading, API_URL)
+# shellcheck source=common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 cd "$SCRIPT_DIR"
-
-# Configuration
-EDI_MAPPINGS_DIR="$HOME/Development/edi-jsonata-mappings"
-EDI_MAPPINGS_REPO="git@github.com:Orderful/edi-jsonata-mappings.git"
-
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
 
 # Check for --skip-update flag
 SKIP_UPDATE=false
@@ -71,63 +63,11 @@ echo ""
 # ============================================
 # Stage 1: Git Operations (on HOST machine)
 # ============================================
+# Delegate to start.sh which handles all git operations (clone/update repos).
+# --git-only makes it exit after Stage 1 without launching the CLI.
 
 if [[ "$SKIP_UPDATE" == "false" ]]; then
-    echo "> Stage 1: Updating repositories (on host)..."
-    echo ""
-
-    # Update this repository
-    echo "> Updating jsonata-testing-framework..."
-    if [[ -d "$SCRIPT_DIR/.git" ]]; then
-        if [[ -n "$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null)" ]]; then
-            echo -e "  ${YELLOW}Warning: Uncommitted changes detected${NC}"
-            echo "  Skipping git pull to preserve local changes"
-        else
-            BRANCH=$(git -C "$SCRIPT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
-            echo "  Current branch: $BRANCH"
-            if git -C "$SCRIPT_DIR" pull 2>/dev/null; then
-                echo -e "  ${GREEN}✓ Repository updated${NC}"
-            else
-                echo -e "  ${YELLOW}Warning: git pull failed, continuing...${NC}"
-            fi
-        fi
-    else
-        echo -e "  ${YELLOW}Not a git repository, skipping${NC}"
-    fi
-
-    echo ""
-
-    # Update/clone edi-jsonata-mappings on HOST
-    echo "> Syncing edi-jsonata-mappings..."
-    mkdir -p "$HOME/Development"
-
-    if [[ ! -d "$EDI_MAPPINGS_DIR" ]]; then
-        echo "  Cloning repository..."
-        if git clone "$EDI_MAPPINGS_REPO" "$EDI_MAPPINGS_DIR" 2>/dev/null; then
-            echo -e "  ${GREEN}✓ Repository cloned${NC}"
-        else
-            echo -e "  ${YELLOW}Warning: Failed to clone edi-jsonata-mappings${NC}"
-            echo "  You may need to set up SSH keys or clone manually"
-            echo "  The framework will continue without external templates"
-        fi
-    else
-        if [[ -d "$EDI_MAPPINGS_DIR/.git" ]]; then
-            if [[ -n "$(git -C "$EDI_MAPPINGS_DIR" status --porcelain 2>/dev/null)" ]]; then
-                echo -e "  ${YELLOW}Warning: Uncommitted changes in edi-jsonata-mappings${NC}"
-                echo "  Skipping update to preserve local changes"
-            else
-                if git -C "$EDI_MAPPINGS_DIR" pull 2>/dev/null; then
-                    echo -e "  ${GREEN}✓ Repository updated${NC}"
-                else
-                    echo -e "  ${YELLOW}Warning: git pull failed, continuing...${NC}"
-                fi
-            fi
-        fi
-    fi
-
-    echo ""
-    echo -e "> ${GREEN}Stage 1 complete: Repositories updated${NC}"
-    echo ""
+    "$SCRIPT_DIR/start.sh" --git-only
 else
     echo "> Stage 1: Skipping git operations (--skip-update)"
     echo ""

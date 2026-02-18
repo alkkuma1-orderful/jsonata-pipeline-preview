@@ -13,6 +13,7 @@
 #
 # Options:
 #   --skip-update            Skip git operations (shell script only)
+#   --git-only               Run only Stage 1 (git operations) and exit
 #   --non-interactive        Run without prompts (passed to CLI)
 #   --token <token>           Bearer token for API auth (passed to CLI)
 #   --guideline-sets <ids>   Comma-separated guideline set IDs (passed to CLI)
@@ -29,12 +30,14 @@ WORKSPACE_ROOT="$SCRIPT_DIR"
 EDI_MAPPINGS_DIR="$HOME/Development/edi-jsonata-mappings"
 EDI_MAPPINGS_REPO="git@github.com:Orderful/edi-jsonata-mappings.git"
 
-# Check if --skip-update was passed
+# Check for flags handled by this script
 SKIP_UPDATE=false
+GIT_ONLY=false
 for arg in "$@"; do
     if [[ "$arg" == "--skip-update" ]]; then
         SKIP_UPDATE=true
-        break
+    elif [[ "$arg" == "--git-only" ]]; then
+        GIT_ONLY=true
     fi
 done
 
@@ -116,6 +119,11 @@ else
     echo ""
 fi
 
+# If --git-only was passed, exit after Stage 1 (used by docker-run.sh)
+if [[ "$GIT_ONLY" == "true" ]]; then
+    exit 0
+fi
+
 # ============================================
 # Stage 2: Run Shell CLI (fresh code)
 # ============================================
@@ -125,10 +133,10 @@ echo ""
 
 cd "$WORKSPACE_ROOT"
 
-# Filter out --skip-update from arguments (it's handled by this script, not CLI)
+# Filter out flags handled by this script (not passed to CLI)
 CLI_ARGS=()
 for arg in "$@"; do
-    if [[ "$arg" != "--skip-update" ]]; then
+    if [[ "$arg" != "--skip-update" && "$arg" != "--git-only" ]]; then
         CLI_ARGS+=("$arg")
     fi
 done
