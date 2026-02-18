@@ -52,7 +52,7 @@ The workflow tests a JSONata transformation by:
 
 ### Test Blueprints
 
-The system automatically tests against multiple scenarios (blueprints) stored in [testBlueprints](../../src/modules/testTransformation/data/testBlueprints/):
+The system automatically tests against multiple scenarios (blueprints):
 
 - **810 (Invoice)**: standard, comprehensive, partial, credit memo, price change, allowances and charges
 - **855 (PO Acknowledgment)**: accepted, rejected, backorder, partial, mixed, price change, quantity change, split shipment
@@ -64,7 +64,7 @@ Each blueprint represents a different business scenario with specific data patte
 
 The JSONata transformation receives:
 
-1. **Main input**: Rendered from a blueprint template (e.g., `855_accepted.json.hbs`) - contains scenario-specific data
+1. **Main input**: Rendered from a blueprint template - contains scenario-specific data (inspect via `renderedBlueprint` in test results)
 2. **Context object**:
    ```json
    {
@@ -117,6 +117,9 @@ The command outputs JSON results directly:
       "blueprintResults": [
         {
           "blueprintName": "855_accepted",
+          "renderedBlueprint": { "purchaseOrderNumber": "PO-12345", "status": "accepted" },
+          "transformationContext": { "purchaseOrder": { "transactionSets": ["..."] }, "sender": { "isaId": "...", "isaIdQualifier": "..." }, "receiver": { "isaId": "...", "isaIdQualifier": "..." }, "stream": "test" },
+          "transformedBlueprint": { "interchangeControlHeader": ["..."], "transactionSets": ["..."] },
           "transformationSuccess": true,
           "transformationError": null,
           "schemaValidationSuccess": true,
@@ -126,6 +129,9 @@ The command outputs JSON results directly:
         },
         {
           "blueprintName": "855_backorder",
+          "renderedBlueprint": { "purchaseOrderNumber": "PO-12345", "status": "accepted", "lineItems": ["..."] },
+          "transformationContext": { "purchaseOrder": { "transactionSets": ["..."] }, "sender": {}, "receiver": {}, "stream": "test" },
+          "transformedBlueprint": { "transactionSets": ["..."] },
           "transformationSuccess": true,
           "transformationError": null,
           "schemaValidationSuccess": false,
@@ -135,6 +141,9 @@ The command outputs JSON results directly:
         },
         {
           "blueprintName": "855_quantityChange",
+          "renderedBlueprint": { "purchaseOrderNumber": "PO-12345", "status": "accepted", "lineItems": ["..."] },
+          "transformationContext": { "purchaseOrder": { "transactionSets": ["..."] }, "sender": {}, "receiver": {}, "stream": "test" },
+          "transformedBlueprint": null,
           "transformationSuccess": false,
           "transformationError": "Unexpected error: \"subtract\" not defined in [object Object] - 19:24",
           "schemaValidationSuccess": false,
@@ -170,6 +179,18 @@ The command outputs JSON results directly:
 - As you fix errors, you'll see both `validationErrors` decrease and `accuracyScore` increase
 
 ### Step 3: Understand the errors
+
+Each blueprint result includes debug data that is critical for diagnosing issues:
+
+- **`renderedBlueprint`** - The actual input data the JSONata receives for this scenario. Use this to see exact values (e.g., what `vendorItemNumber` resolved to, whether `unitCostPrice` is present). This is the primary way to understand what each blueprint provides.
+- **`transformationContext`** - The full context object passed to the JSONata expression, including the 850 purchase order JSON (`purchaseOrder`), `sender`, `receiver`, and `stream`. Use this to see the actual 850 structure, verify product qualifier mappings (e.g., whether PO106="VN" or "VP"), check what fields exist on PO1 loops, and understand why source PO1 matching may be failing.
+- **`transformedBlueprint`** - The actual JSONata output. Use this to directly see what the transformation produced, making it trivial to spot structural issues (e.g., `text` being an object instead of array, `PO1_loop` being `[]` instead of omitted, wrong BAK02 code).
+
+**Always examine these fields when debugging.** They provide the actual runtime data, which is far more reliable than reasoning about JSONata evaluation behavior from the expression alone. Common issues that are immediately visible in this data:
+
+- Source PO1 matching failures (compare `renderedBlueprint` product IDs against `transformationContext` PO1 loops)
+- Missing fields in the output (check `transformedBlueprint` directly)
+- Qualifier mismatches (compare 850 qualifiers in `transformationContext` against the `$itemQualifierLookup` in the JSONata)
 
 For each failed blueprint in the `results` array, examine three validation stages:
 
@@ -472,6 +493,18 @@ Each guideline set directory contains the full guideline data as a JSON file (e.
 
 This avoids making many individual `getGuidelines.sh` API calls during the fix cycle. Use `getGuidelines.sh` for targeted lookups when you need to re-check a specific field mid-iteration.
 
+### Using Blueprint Debug Data (Recommended)
+
+The test results include `renderedBlueprint`, `transformationContext`, and `transformedBlueprint` for each blueprint. **Always use these to understand data shapes.** Key debugging patterns:
+
+1. **"Element is mandatory" errors** → Check `transformedBlueprint` to confirm the field is actually missing (not just null). Then check `transformationContext.purchaseOrder` to see if the source data exists in the 850.
+
+2. **Source PO1 matching failures** → Compare `renderedBlueprint.lineItems[].productIds` against `transformationContext.purchaseOrder.transactionSets[0].PO1_loop[].baselineItemData` to see if the product IDs actually match. Common issue: the 850 may use different qualifier codes (e.g., `VN` vs `VP`) than the `$itemQualifierLookup` expects, causing the augmented `$betterLineItems` to have wrong or missing named fields.
+
+3. **"not a valid input" errors** → Check `transformedBlueprint` to see the actual value being produced, then cross-reference with the guideline JSON to see what values are allowed.
+
+4. **Array wrapping issues** → Check `transformedBlueprint` to see if a field is an object when it should be an array (JSONata can collapse single-element arrays).
+
 ### Querying Guideline Details via API
 
 The guideline JSON files use `path` as the field name (not `orderfulPath`), with EDI segment notation:
@@ -496,7 +529,7 @@ When filtering with `getGuidelines.sh`, use EDI segment names:
 ### Files
 
 - **JSONata Expression**: Guideline-specific file (e.g., `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
-- **Test Blueprints**: [testTransformation/data/testBlueprints/](../../src/modules/testTransformation/data/testBlueprints/)
+- **Test Blueprints**: Inspectable via `renderedBlueprint` in test results (not available as raw files in workspace)
 
 ### Shell Scripts
 
@@ -534,7 +567,7 @@ All API interactions should be done through these shell scripts:
 # - unitPrice: Element is mandatory
 
 # Fix 1: Check guidelines for valid acknowledgmentTypeCode values (use EDI path)
-./getGuidelines.sh \
+./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \
   -g 110503 \
   -f BAK02
 
