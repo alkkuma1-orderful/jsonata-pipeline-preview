@@ -3,7 +3,7 @@
 # JSONata Generator Start Script
 #
 # This two-stage script ensures code is always up-to-date:
-#   Stage 1: Update git repos (this script - rarely changes)
+#   Stage 1: Update git repo (this script - rarely changes)
 #   Stage 2: Run the shell CLI (fresh code after pull)
 #
 # No npm install or TypeScript compilation required - pure shell scripts.
@@ -27,8 +27,6 @@ set -e
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Standalone repo - workspace root is the script directory
 WORKSPACE_ROOT="$SCRIPT_DIR"
-EDI_MAPPINGS_DIR="$HOME/Development/edi-jsonata-mappings"
-EDI_MAPPINGS_REPO="git@github.com:Orderful/edi-jsonata-mappings.git"
 
 # Check for flags handled by this script
 SKIP_UPDATE=false
@@ -51,7 +49,7 @@ echo ""
 # ============================================
 
 if [[ "$SKIP_UPDATE" == "false" ]]; then
-    echo "> Stage 1: Updating repositories..."
+    echo "> Stage 1: Updating repository..."
     echo ""
 
     # Update this repository (jsonata-testing-framework)
@@ -77,42 +75,7 @@ if [[ "$SKIP_UPDATE" == "false" ]]; then
     fi
 
     echo ""
-
-    # Update/clone edi-jsonata-mappings
-    echo "> Syncing edi-jsonata-mappings..."
-
-    # Ensure ~/Development exists
-    mkdir -p "$HOME/Development"
-
-    if [[ ! -d "$EDI_MAPPINGS_DIR" ]]; then
-        echo "  Cloning repository..."
-        if git clone "$EDI_MAPPINGS_REPO" "$EDI_MAPPINGS_DIR"; then
-            echo -e "  ${GREEN}✓ Repository cloned${NC}"
-        else
-            echo -e "  ${RED}Failed to clone edi-jsonata-mappings${NC}"
-            exit 1
-        fi
-    else
-        cd "$EDI_MAPPINGS_DIR"
-        if [[ -d ".git" ]]; then
-            if [[ -n "$(git status --porcelain)" ]]; then
-                echo -e "  ${YELLOW}Warning: Uncommitted changes in edi-jsonata-mappings${NC}"
-                echo "  Skipping update to preserve local changes"
-            else
-                if git pull; then
-                    echo -e "  ${GREEN}✓ Repository updated${NC}"
-                else
-                    echo -e "  ${YELLOW}Warning: git pull failed, continuing...${NC}"
-                fi
-            fi
-        else
-            echo -e "  ${RED}Directory exists but is not a git repo${NC}"
-            exit 1
-        fi
-    fi
-
-    echo ""
-    echo -e "> ${GREEN}Stage 1 complete: Repositories updated${NC}"
+    echo -e "> ${GREEN}Stage 1 complete: Repository updated${NC}"
     echo ""
 else
     echo "> Stage 1: Skipping git operations (--skip-update)"

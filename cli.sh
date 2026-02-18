@@ -15,7 +15,7 @@
 # 1. Verifies prerequisites (API connectivity check)
 # 2. Prompts for TOKEN if not set (or uses --token in non-interactive mode)
 # 3. Cleans up old JSONata templates and guideline sets (with prompt in interactive mode)
-# 4. Copies latest JSONata templates to data/ folder
+# 4. Fetches latest JSONata templates from the API to data/ folder
 # 5. Downloads guideline sets (JSON + PDF)
 # 6. Prompts user to continue with AGENT.md workflow (or auto-continues in non-interactive mode)
 #
@@ -46,8 +46,6 @@ set -e
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # Configuration constants
-EDI_MAPPINGS_DIR="$HOME/Development/edi-jsonata-mappings"
-TEMPLATES_SOURCE_DIR="$EDI_MAPPINGS_DIR/jsonata-mappings/templates"
 DATA_DIR="$SCRIPT_DIR/data"
 GUIDELINE_SETS_DIR="$DATA_DIR/guideline-sets"
 
@@ -307,47 +305,22 @@ cleanup_old_files() {
     echo -e "  ${GREEN}✓${NC} Cleanup complete"
 }
 
-copy_templates() {
+fetch_templates() {
     echo ""
-    echo "> Step 4: Copying JSONata templates..."
+    echo "> Step 4: Fetching JSONata templates from API..."
 
-    # Verify source directory exists
-    if [[ ! -d "$TEMPLATES_SOURCE_DIR" ]]; then
-        echo -e "${RED}Error: Templates directory not found: $TEMPLATES_SOURCE_DIR${NC}"
+    if [[ -z "$TOKEN" ]]; then
+        echo -e "  ${YELLOW}Warning: TOKEN not set, skipping template fetch${NC}"
+        return
+    fi
+
+    if ! "$SCRIPT_DIR/getTemplates.sh" \
+        -u "$API_URL" \
+        -k "$TOKEN" \
+        -o "$DATA_DIR"; then
+        echo -e "  ${RED}Error: Failed to fetch templates from API${NC}"
         exit 1
     fi
-
-    # Ensure data directory exists
-    if [[ ! -d "$DATA_DIR" ]]; then
-        echo "  -> Creating data directory: $DATA_DIR"
-        mkdir -p "$DATA_DIR"
-    fi
-
-    # Find all .jsonata files in source
-    local template_count
-    template_count=$(find "$TEMPLATES_SOURCE_DIR" -maxdepth 1 -name "*.jsonata" 2>/dev/null | wc -l | tr -d ' ')
-
-    if [[ "$template_count" -eq 0 ]]; then
-        echo -e "${RED}Error: No .jsonata files found in $TEMPLATES_SOURCE_DIR${NC}"
-        exit 1
-    fi
-
-    echo "  -> Found $template_count template(s)"
-
-    # Copy each template
-    for file in "$TEMPLATES_SOURCE_DIR"/*.jsonata; do
-        if [[ -f "$file" ]]; then
-            local filename
-            filename=$(basename "$file")
-            echo "  -> Copying $filename..."
-            cp "$file" "$DATA_DIR/"
-            local size
-            size=$(du -k "$DATA_DIR/$filename" | cut -f1)
-            echo -e "    ${GREEN}✓${NC} ${size} KB"
-        fi
-    done
-
-    echo -e "  ${GREEN}✓${NC} All templates copied"
 }
 
 prompt_for_guideline_sets() {
@@ -579,7 +552,7 @@ prompt_to_continue() {
 
     # Show what was fetched
     echo "> All files have been fetched:"
-    echo "  - JSONata templates copied to data/"
+    echo "  - JSONata templates fetched to data/"
 
     if [[ -d "$GUIDELINE_SETS_DIR" ]]; then
         local guideline_count
@@ -641,8 +614,8 @@ main() {
     # Step 3: Cleanup old files
     cleanup_old_files
 
-    # Step 4: Copy templates
-    copy_templates
+    # Step 4: Fetch templates from API
+    fetch_templates
 
     if [[ "$prerequisites_ok" == "false" && "$NON_INTERACTIVE" == "true" ]]; then
         echo -e "${RED}Error: Prerequisites not met in non-interactive mode.${NC}"
