@@ -11,6 +11,7 @@
 # Options:
 #   --apiUrl, -u              API base URL (default: https://api.orderful.com)
 #   --token, -k               Bearer token for authentication (default: from TOKEN env var)
+#   --org-id, -org            Organization ID for x-actingOrgId header (default: from ORG_ID env var)
 #   --output-dir, -o          Output directory (default: ./data)
 #   --transaction-types, -t   Comma-separated transaction types (default: 810,850,855,856)
 #   --help, -h                Show usage information
@@ -18,6 +19,7 @@
 # Environment variables:
 #   TOKEN          Bearer token for authentication
 #   API_URL        API base URL (overridden by --apiUrl)
+#   ORG_ID         Organization ID for x-actingOrgId header (overridden by --org-id)
 #
 # Examples:
 #   # Fetch all default templates
@@ -38,6 +40,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # Default values
 TOKEN="${TOKEN:-}"
+ORG_ID="${ORG_ID:-}"
 OUTPUT_DIR="$SCRIPT_DIR/data"
 TRANSACTION_TYPES="810,850,855,856"
 
@@ -51,19 +54,20 @@ Usage:
 Options:
   --apiUrl, -u              API base URL (default: https://api.orderful.com)
   --token, -k               Bearer token for authentication (default: from TOKEN env var)
+  --org-id, -org            Organization ID for x-actingOrgId header (default: from ORG_ID env var)
   --output-dir, -o          Output directory (default: ./data)
   --transaction-types, -t   Comma-separated transaction types (default: 810,850,855,856)
   --help, -h                Show usage information
 
 Examples:
   # Fetch all default templates
-  ./getTemplates.sh
+  ./getTemplates.sh --org-id 12345
 
   # Fetch specific transaction types
-  ./getTemplates.sh -t 855,856
+  ./getTemplates.sh --org-id 12345 -t 855,856
 
   # Fetch with explicit token
-  ./getTemplates.sh -k "your-token"
+  ./getTemplates.sh --org-id 12345 -k "your-token"
 EOF
 }
 
@@ -76,6 +80,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --token|-k)
             TOKEN="$2"
+            shift 2
+            ;;
+        --org-id|-org)
+            ORG_ID="$2"
             shift 2
             ;;
         --output-dir|-o)
@@ -99,6 +107,11 @@ done
 # Validate required arguments
 if [[ -z "$TOKEN" ]]; then
     echo -e "${RED}Error: Bearer token is required. Set TOKEN env var or use --token (-k)${NC}"
+    exit 1
+fi
+
+if [[ -z "$ORG_ID" ]]; then
+    echo -e "${RED}Error: Organization ID is required. Set ORG_ID env var or use --org-id (-org)${NC}"
     exit 1
 fi
 
@@ -151,6 +164,7 @@ fetch_template() {
     local http_code
     http_code=$(curl -s -o "$temp_file" -w "%{http_code}" \
         -H "Authorization: Bearer $TOKEN" \
+        -H "x-actingOrgId: $ORG_ID" \
         --connect-timeout 10 \
         "$API_URL/v2/transformations/templates?language=JSONATA&transactionType=${tx_type_enum}" 2>/dev/null || echo "000")
 
@@ -215,7 +229,6 @@ main() {
         echo -e "  ${GREEN}✓${NC} All $success_count template(s) fetched successfully"
     elif [[ "$success_count" -gt 0 ]]; then
         echo -e "  ${YELLOW}Warning: $success_count template(s) fetched, $fail_count failed${NC}"
-        exit 1
     else
         echo -e "  ${RED}Error: All $fail_count template(s) failed to fetch${NC}"
         exit 1
