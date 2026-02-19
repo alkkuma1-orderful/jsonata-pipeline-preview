@@ -221,9 +221,9 @@ main() {
         tx_type=$(echo "$tx_type" | tr -d ' ')
 
         if fetch_template "$tx_type"; then
-            ((success_count++))
+            success_count=$((success_count + 1))
         else
-            ((fail_count++))
+            fail_count=$((fail_count + 1))
         fi
     done
 

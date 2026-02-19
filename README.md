@@ -6,16 +6,15 @@ A shell-based framework for iteratively testing, validating, and fixing JSONata 
 
 | Tool | Required | Notes |
 |------|----------|-------|
-| `git` | Yes | Repository management and cloning |
-| `bash` | Yes | macOS/Linux only (Docker provides this for Windows) |
+| `git` | Yes | Repository management |
+| `bash` | Yes | macOS/Linux natively; Windows via WSL |
 | `curl` | Yes | API calls to fetch guidelines and test transformations |
 | `jq` | Yes | JSON parsing and manipulation |
-| `docker` | Windows only | Required for Windows; optional on macOS/Linux |
 
 You will also need:
 
 - **API Token** - A bearer token for authenticating with the Orderful API
-- **SSH access** - To clone the `edi-jsonata-mappings` repository from GitHub
+- **Organization ID** - Your Orderful organization ID (used as `x-actingOrgId` header)
 
 ## Quick Start
 
@@ -26,32 +25,26 @@ git clone git@github.com:Orderful/jsonata-testing-framework.git
 cd jsonata-testing-framework
 ```
 
-### 2. Configure your API token
+### 2. Configure environment
 
 Create a `.env` file in the project root:
 
 ```bash
 TOKEN=your-bearer-token-here
+ORG_ID=your-organization-id
 ```
 
-Or export it as an environment variable:
+Or export as environment variables:
 
 ```bash
 export TOKEN="your-bearer-token-here"
+export ORG_ID="your-organization-id"
 ```
 
 ### 3. Run the framework
 
-**macOS / Linux:**
-
 ```bash
 ./start.sh
-```
-
-**Windows (PowerShell):**
-
-```powershell
-.\docker-run.ps1
 ```
 
 The interactive CLI will guide you through selecting guideline sets and downloading the necessary data.
@@ -80,16 +73,6 @@ On subsequent runs, use `--skip-update` to skip git pull operations:
 ./start.sh --skip-update
 ```
 
-#### Running via Docker (optional)
-
-If you prefer to run inside Docker:
-
-```bash
-./docker-run.sh
-```
-
-This performs git operations on the host (using your SSH keys), then launches the framework inside a Docker container.
-
 ### Linux
 
 Install the required tools using your package manager:
@@ -108,58 +91,52 @@ Run the framework:
 ./start.sh
 ```
 
-#### Running via Docker (optional)
+### Windows (WSL)
 
-Install Docker Engine following the [official instructions](https://docs.docker.com/engine/install/), then:
+Windows users must run the framework through [WSL (Windows Subsystem for Linux)](https://learn.microsoft.com/en-us/windows/wsl/install).
+
+#### 1. Install WSL
+
+Open PowerShell as Administrator and run:
+
+```powershell
+wsl --install
+```
+
+Restart your machine if prompted, then open the WSL terminal.
+
+#### 2. Install prerequisites inside WSL
 
 ```bash
-./docker-run.sh
+sudo apt-get update && sudo apt-get install bash curl jq git
 ```
 
-### Windows
+#### 3. Install Claude Code on WSL
 
-Windows users **must** use Docker, as the framework relies on bash shell scripts.
+From the WSL terminal:
 
-#### 1. Install Docker Desktop
-
-Download and install [Docker Desktop for Windows](https://www.docker.com/products/docker-desktop). Make sure it is running before proceeding.
-
-Verify the installation:
-
-```powershell
-docker --version
-docker compose version
+```
+curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-#### 2. Clone the repository
+#### 4. Clone and run
 
-Using Git Bash or PowerShell:
-
-```powershell
+```bash
 git clone git@github.com:Orderful/jsonata-testing-framework.git
 cd jsonata-testing-framework
 ```
 
-#### 3. Configure your token
+Create a `.env` file:
 
-```powershell
-# Option A: Set as environment variable
-$env:TOKEN = "your-bearer-token-here"
-
-# Option B: Create a .env file
-Set-Content -Path .env -Value "TOKEN=your-bearer-token-here"
+```bash
+echo "TOKEN=your-bearer-token-here" > .env
+echo "ORG_ID=your-organization-id" >> .env
 ```
 
-#### 4. Run the framework
+Run the framework:
 
-```powershell
-.\docker-run.ps1
-```
-
-To skip git operations on subsequent runs:
-
-```powershell
-.\docker-run.ps1 -SkipUpdate
+```bash
+./start.sh
 ```
 
 ---
@@ -171,6 +148,7 @@ To skip git operations on subsequent runs:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `TOKEN` | Yes | - | Bearer token for Orderful API authentication |
+| `ORG_ID` | Yes | - | Organization ID for API requests (`x-actingOrgId` header) |
 | `API_URL` | No | `https://api.orderful.com` | API base URL |
 
 Variables can be set via a `.env` file in the project root or exported in your shell. The `.env` file is git-ignored so it is safe for secrets.
@@ -179,26 +157,20 @@ Variables can be set via a `.env` file in the project root or exported in your s
 
 ## Usage
 
-### Entry Points
-
-| Script | Platform | Description |
-|--------|----------|-------------|
-| `./start.sh` | macOS / Linux | Recommended entry point. Updates repos, then launches the CLI |
-| `./docker-run.sh` | macOS / Linux | Runs git on the host, then launches the CLI inside Docker |
-| `.\docker-run.ps1` | Windows | PowerShell Docker launcher |
-
 ### CLI Options
 
 ```
 ./start.sh [options]
 
 Options:
-  --skip-update            Skip git pull operations
-  --git-only               Run only git operations and exit
-  --non-interactive        Run without interactive prompts
-  --token <token>          Bearer token for API authentication
-  --guideline-sets <ids>   Comma-separated guideline set IDs to download
-  --help                   Show usage information
+  --skip-update                    Skip git pull operations
+  --git-only                       Run only git operations and exit
+  --non-interactive                Run without interactive prompts
+  --token <token>                  Bearer token for API authentication
+  --org-id <id>                    Organization ID for API requests
+  --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID
+  --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.)
+  --help                           Show usage information
 ```
 
 ### Core Scripts
@@ -212,6 +184,10 @@ Once bootstrapped, you can run these scripts directly:
   -i <INBOUND_850_GUIDELINE_SET_ID> \
   -e <PATH_TO_JSONATA_FILE>
 
+# Fetch JSONata templates from the API
+./getTemplates.sh --org-id <ORG_ID>
+./getTemplates.sh --org-id <ORG_ID> -t 855,856   # Specific transaction types
+
 # Fetch guideline rules from the API
 ./getGuidelines.sh -g <GUIDELINE_SET_ID>
 ./getGuidelines.sh -g <GUIDELINE_SET_ID> -f <FILTER>   # Filter by path name
@@ -220,31 +196,14 @@ Once bootstrapped, you can run these scripts directly:
 ./generate850.sh -g <850_GUIDELINE_SET_ID>
 ```
 
-### Docker Compose (direct usage)
-
-```bash
-# Interactive mode
-docker compose run --rm jsonata-framework
-
-# Run a specific command
-docker compose run --rm jsonata-framework ./cli.sh --help
-
-# Test a transformation
-docker compose run --rm jsonata-framework ./testTransformation.sh \
-  -g 110503 -i 109909 -e ./data/guideline-sets/855_to_orgill/855.jsonata
-
-# Rebuild the image
-docker compose build
-```
-
 ---
 
 ## How It Works
 
 The framework follows a two-stage pattern:
 
-1. **Stage 1 - Git operations**: Clones or updates the `jsonata-testing-framework` and `edi-jsonata-mappings` repositories to ensure you have the latest code and templates.
-2. **Stage 2 - CLI bootstrap**: Copies JSONata templates into `data/`, downloads guideline set JSON and PDF files from the API, and starts the interactive workflow.
+1. **Stage 1 - Git operations**: Updates the `jsonata-testing-framework` repository to ensure you have the latest code.
+2. **Stage 2 - CLI bootstrap**: Fetches JSONata templates from the API into `data/`, downloads guideline set JSON and PDF files, and starts the interactive workflow.
 
 The testing workflow is iterative:
 
@@ -263,15 +222,12 @@ See [AGENT.md](AGENT.md) for the complete workflow guide with detailed examples 
 ```
 jsonata-testing-framework/
 ├── start.sh                 # Bootstrap entry point (git + CLI launcher)
-├── cli.sh                   # Interactive CLI (guideline download, setup)
+├── cli.sh                   # Interactive CLI (template fetch, guideline download, setup)
 ├── common.sh                # Shared utilities (colors, env loading)
+├── getTemplates.sh          # Fetch JSONata templates from API
 ├── testTransformation.sh    # Test JSONata against guideline rules
 ├── getGuidelines.sh         # Fetch guideline details from API
 ├── generate850.sh           # Generate sample 850 transactions
-├── docker-run.sh            # Docker launcher (macOS/Linux)
-├── docker-run.ps1           # Docker launcher (Windows PowerShell)
-├── docker-compose.yml       # Docker Compose configuration
-├── Dockerfile               # Container image definition
 ├── AGENT.md                 # Detailed workflow guide
 └── data/                    # Downloaded at runtime (git-ignored)
     ├── *.template.jsonata   # JSONata templates (850, 855, 810, 856)
