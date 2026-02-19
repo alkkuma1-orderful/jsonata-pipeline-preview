@@ -379,7 +379,6 @@ fetch_templates() {
         -org "$ORG_ID" \
         -o "$DATA_DIR"; then
         echo -e "  ${RED}Error: Failed to fetch templates from API${NC}"
-        exit 1
     fi
 }
 
