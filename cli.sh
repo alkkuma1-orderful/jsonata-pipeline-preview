@@ -326,8 +326,8 @@ cleanup_old_files() {
     local should_cleanup=false
 
     if [[ "$NON_INTERACTIVE" == "true" ]]; then
-        echo "  -> Auto-cleanup enabled (non-interactive mode)"
-        should_cleanup=true
+        echo "  -> Auto-cleanup disabled (non-interactive mode)"
+        should_cleanup=false
     else
         echo ""
         read -rp "> Remove old files? (Y/N): " answer
