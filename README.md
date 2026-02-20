@@ -14,7 +14,6 @@ A shell-based framework for iteratively testing, validating, and fixing JSONata 
 You will also need:
 
 - **API Token** - A bearer token for authenticating with the Orderful API
-- **Organization ID** - Your Orderful organization ID (used as `x-actingOrgId` header)
 
 ## Quick Start
 
@@ -31,14 +30,12 @@ Create a `.env` file in the project root:
 
 ```bash
 TOKEN=your-bearer-token-here
-ORG_ID=your-organization-id
 ```
 
 Or export as environment variables:
 
 ```bash
 export TOKEN="your-bearer-token-here"
-export ORG_ID="your-organization-id"
 ```
 
 ### 3. Run the framework
@@ -130,7 +127,6 @@ Create a `.env` file:
 
 ```bash
 echo "TOKEN=your-bearer-token-here" > .env
-echo "ORG_ID=your-organization-id" >> .env
 ```
 
 Run the framework:
@@ -148,7 +144,6 @@ Run the framework:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `TOKEN` | Yes | - | Bearer token for Orderful API authentication |
-| `ORG_ID` | Yes | - | Organization ID for API requests (`x-actingOrgId` header) |
 | `API_URL` | No | `https://api.orderful.com` | API base URL |
 
 Variables can be set via a `.env` file in the project root or exported in your shell. The `.env` file is git-ignored so it is safe for secrets.
@@ -167,7 +162,6 @@ Options:
   --git-only                       Run only git operations and exit
   --non-interactive                Run without interactive prompts
   --token <token>                  Bearer token for API authentication
-  --org-id <id>                    Organization ID for API requests
   --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID
   --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.)
   --help                           Show usage information
@@ -185,8 +179,8 @@ Once bootstrapped, you can run these scripts directly:
   -e <PATH_TO_JSONATA_FILE>
 
 # Fetch JSONata templates from the API
-./getTemplates.sh --org-id <ORG_ID>
-./getTemplates.sh --org-id <ORG_ID> -t 855,856   # Specific transaction types
+./getTemplates.sh
+./getTemplates.sh -t 855,856   # Specific transaction types
 
 # Fetch guideline rules from the API
 ./getGuidelines.sh -g <GUIDELINE_SET_ID>

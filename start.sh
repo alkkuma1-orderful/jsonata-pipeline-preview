@@ -16,7 +16,6 @@
 #   --git-only               Run only Stage 1 (git operations) and exit
 #   --non-interactive        Run without prompts (passed to CLI)
 #   --token <token>           Bearer token for API auth (passed to CLI)
-#   --org-id <id>            Organization ID for API requests (passed to CLI)
 #   --guideline-sets <ids>   Comma-separated guideline set IDs (passed to CLI)
 #   --help                   Show CLI help
 #

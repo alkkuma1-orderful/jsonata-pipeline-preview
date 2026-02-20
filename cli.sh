@@ -54,7 +54,6 @@ INBOUND_850_GUIDELINE_SET_ID=""
 INBOUND_850_NAME_PREFIX=""
 OUTBOUND_GUIDELINE_SET_ID=""
 TOKEN_ARG=""
-ORG_ID_ARG=""
 NON_INTERACTIVE=false
 
 # Parse arguments
@@ -67,14 +66,12 @@ Usage:
 Options:
   --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID (required for generating sample 850)
   --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.)
-  --org-id <id>                    Organization ID for API requests (required for template fetching)
   --token <token>                  Bearer token for API authentication (required in non-interactive mode if not in env)
   --non-interactive                Run without prompts - useful for CI/CD pipelines
   --help, -h                       Show this help message
 
 Environment Variables:
   TOKEN            Bearer token for API authentication
-  ORG_ID           Organization ID for API requests
   API_URL          API base URL (default: https://api.orderful.com)
 
 Examples:
@@ -85,7 +82,6 @@ Examples:
   $ ./start.sh \\
       --non-interactive \\
       --token "your-token" \\
-      --org-id 12345 \\
       --850-guideline-set 109909 \\
       --outbound-guideline-set 110503
 
@@ -110,10 +106,6 @@ while [[ $# -gt 0 ]]; do
             ;;
         --outbound-guideline-set)
             OUTBOUND_GUIDELINE_SET_ID="$2"
-            shift 2
-            ;;
-        --org-id)
-            ORG_ID_ARG="$2"
             shift 2
             ;;
         --token)
@@ -143,14 +135,6 @@ fi
 # Strip "Bearer " prefix if provided (avoid "Bearer Bearer <token>" in headers)
 TOKEN="${TOKEN#Bearer }"
 export TOKEN
-
-# Apply CLI arg for org ID if provided and export for child processes
-if [[ -n "$ORG_ID_ARG" ]]; then
-    ORG_ID="$ORG_ID_ARG"
-    export ORG_ID
-elif [[ -n "$ORG_ID" ]]; then
-    export ORG_ID
-fi
 
 # ============================================
 # Core Functions
@@ -185,34 +169,6 @@ ensure_token() {
     fi
 }
 
-ensure_org_id() {
-    if [[ -n "$ORG_ID" ]]; then
-        return 0
-    fi
-
-    # In non-interactive mode, ORG_ID is required
-    if [[ "$NON_INTERACTIVE" == "true" ]]; then
-        echo -e "${RED}Error: ORG_ID is required in non-interactive mode.${NC}"
-        echo "Set via environment variable or --org-id flag."
-        exit 1
-    fi
-
-    # Interactive mode: prompt user
-    echo "> ORG_ID not found in environment"
-    echo "> This is the organization ID used for API requests (x-actingOrgId header)"
-    echo ""
-    read -rp "> Enter Organization ID (or press Enter to skip): " ORG_ID
-
-    if [[ -n "$ORG_ID" ]]; then
-        export ORG_ID
-        echo -e "  ${GREEN}✓${NC} ORG_ID set for this session"
-        echo ""
-        echo "  Tip: Add ORG_ID to your .env file to avoid entering it each time"
-    else
-        echo -e "  ${YELLOW}Warning: Skipping ORG_ID - template fetching will fail${NC}"
-    fi
-}
-
 verify_prerequisites() {
     echo ""
     echo "> Step 1: Verifying prerequisites..."
@@ -244,15 +200,6 @@ verify_prerequisites() {
         all_good=false
     else
         echo -e "  ${GREEN}✓${NC} TOKEN is set"
-    fi
-
-    # Check ORG_ID
-    if [[ -z "$ORG_ID" ]]; then
-        echo -e "  ${YELLOW}Warning: ORG_ID not available${NC}"
-        echo "     -> Set ORG_ID in your .env file or use --org-id flag"
-        all_good=false
-    else
-        echo -e "  ${GREEN}✓${NC} ORG_ID is set"
     fi
 
     # Check API availability
@@ -368,15 +315,9 @@ fetch_templates() {
         return
     fi
 
-    if [[ -z "$ORG_ID" ]]; then
-        echo -e "  ${YELLOW}Warning: ORG_ID not set, skipping template fetch${NC}"
-        return
-    fi
-
     if ! "$SCRIPT_DIR/getTemplates.sh" \
         -u "$API_URL" \
         -k "$TOKEN" \
-        -org "$ORG_ID" \
         -o "$DATA_DIR"; then
         echo -e "  ${RED}Error: Failed to fetch templates from API${NC}"
     fi
@@ -657,12 +598,11 @@ main() {
     local prerequisites_ok=true
     verify_prerequisites || prerequisites_ok=false
 
-    # Step 2: Ensure TOKEN and ORG_ID are available (prompt if needed)
+    # Step 2: Ensure TOKEN is available (prompt if needed)
     ensure_token
-    ensure_org_id
 
-    # Re-evaluate prerequisites if TOKEN/ORG_ID were the only issues
-    if [[ "$prerequisites_ok" == "false" && -n "$TOKEN" && -n "$ORG_ID" ]]; then
+    # Re-evaluate prerequisites if TOKEN was the only issue
+    if [[ "$prerequisites_ok" == "false" && -n "$TOKEN" ]]; then
         echo ""
         echo "> Re-checking prerequisites..."
         prerequisites_ok=true
