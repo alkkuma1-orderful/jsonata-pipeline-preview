@@ -278,11 +278,14 @@ main() {
     temp_file=$(mktemp)
     trap 'rm -f $temp_file' EXIT
 
+    # Build URL (always include orderful paths for X12-to-JSON path mapping)
+    local guidelines_url="$API_URL/v2/guideline-sets/$GUIDELINE_SET_ID/guidelines?includeOrderfulPaths=true"
+
     local http_code
     http_code=$(curl -s -o "$temp_file" -w "%{http_code}" \
         -H "Authorization: Bearer $TOKEN" \
         --connect-timeout 10 \
-        "$API_URL/v2/guideline-sets/$GUIDELINE_SET_ID/guidelines" 2>/dev/null || echo "000")
+        "$guidelines_url" 2>/dev/null || echo "000")
 
     if [[ "$http_code" != "200" ]]; then
         echo -e "${RED}> API Error: $http_code${NC}"

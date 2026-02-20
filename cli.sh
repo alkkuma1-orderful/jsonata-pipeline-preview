@@ -416,7 +416,7 @@ download_guideline_set() {
     http_code=$(curl -s -o "$guideline_dir/$id.json" -w "%{http_code}" \
         -H "Authorization: Bearer $TOKEN" \
         --connect-timeout 10 \
-        "$API_URL/v2/guideline-sets/$id/guidelines" 2>/dev/null || echo "000")
+        "$API_URL/v2/guideline-sets/$id/guidelines?includeOrderfulPaths=true" 2>/dev/null || echo "000")
 
     if [[ "$http_code" == "200" ]]; then
         if [[ -f "$guideline_dir/$id.json" ]] && jq -e '. | length' "$guideline_dir/$id.json" > /dev/null 2>&1; then

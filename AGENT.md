@@ -266,15 +266,15 @@ To understand guideline requirements, use the `getGuidelines.sh` script:
 ./getGuidelines.sh \
   -g <GUIDELINE_SET_ID>
 
-# Or filter by path using EDI segment notation (e.g., BAK02, PO106, ACK01)
+# Or filter by orderfulPath (e.g., acknowledgmentTypeCode, productServiceIDQualifier)
 ./getGuidelines.sh \
   -g <GUIDELINE_SET_ID> \
-  -f <EDI_segment_name>
+  -f <orderfulPath_field_name>
 ```
 
 The guideline response contains validation rules with:
 
-- `path` - EDI segment path (e.g., `transactionSets.*.BAK.*.BAK02`)
+- `orderfulPath` - Orderful JSON path matching validation error paths (e.g., `transactionSets.*.beginningSegmentForPurchaseOrderAcknowledgment.*.acknowledgmentTypeCode`). Use this to cross-reference guideline rules with validation errors and for filtering with `-f`.
 - `use` - Whether the element is mandatory, optional, or conditional
 - `notes` - Partner-specific requirements and instructions
 - `parameters.codes` - Valid code values for the field
@@ -490,6 +490,7 @@ Each guideline set directory contains the full guideline data as a JSON file (e.
 - Mandatory vs conditional vs optional fields
 - Conditional use rules (e.g., "PO1_loop mandatory when BAK02=AC/AD/RD")
 - Relational conditions between elements
+- `orderfulPath` for each guideline entry, which directly maps to validation error paths
 
 This avoids making many individual `getGuidelines.sh` API calls during the fix cycle. Use `getGuidelines.sh` for targeted lookups when you need to re-check a specific field mid-iteration.
 
@@ -507,19 +508,19 @@ The test results include `renderedBlueprint`, `transformationContext`, and `tran
 
 ### Querying Guideline Details via API
 
-The guideline JSON files use `path` as the field name (not `orderfulPath`), with EDI segment notation:
+The guideline JSON includes an `orderfulPath` field using Orderful JSON field names, matching the paths in validation errors:
 
-- BAK02 (acknowledgmentTypeCode) → `transactionSets.*.BAK.*.BAK02`
-- PO106 (productServiceIDQualifier) → `transactionSets.*.PO1_loop.*.PO1.*.PO106`
+- BAK02 → `transactionSets.*.beginningSegmentForPurchaseOrderAcknowledgment.*.acknowledgmentTypeCode`
+- PO106 → `transactionSets.*.PO1_loop.*.baselineItemData.*.productServiceIDQualifier`
 
-When filtering with `getGuidelines.sh`, use EDI segment names:
+Validation errors report paths using the same Orderful JSON field names (e.g., `transactionSets.0.beginningSegmentForPurchaseOrderAcknowledgment.0.acknowledgmentTypeCode: "AP" is not a valid input`), so `orderfulPath` provides a direct match for cross-referencing guideline rules.
+
+When filtering with `getGuidelines.sh -f`, use Orderful JSON field names:
 
 ```bash
-# Correct - uses EDI path notation
-./getGuidelines.sh -g 110503 -f BAK02
-
-# Won't find results - orderful JSON field names aren't in the path
+# Filter by Orderful JSON field name
 ./getGuidelines.sh -g 110503 -f acknowledgmentTypeCode
+./getGuidelines.sh -g 110503 -f productServiceIDQualifier
 ```
 
 ---
@@ -566,10 +567,10 @@ All API interactions should be done through these shell scripts:
 # - text: must be array
 # - unitPrice: Element is mandatory
 
-# Fix 1: Check guidelines for valid acknowledgmentTypeCode values (use EDI path)
-./apps/platform-api/scripts/jsonataGenerator/getGuidelines.sh \
+# Fix 1: Check guidelines for valid acknowledgmentTypeCode values
+./getGuidelines.sh \
   -g 110503 \
-  -f BAK02
+  -f acknowledgmentTypeCode
 
 # Response shows allowed codes: AC, AD, AK, RD, RJ
 # Update JSONata to map correct codes based on status
