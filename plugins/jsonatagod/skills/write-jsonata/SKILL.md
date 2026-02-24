@@ -400,6 +400,26 @@ $error("Input Error: <field_name> cannot be derived - no source data available")
 
 This ensures data integrity and makes missing data issues visible rather than masking them with arbitrary values.
 
+**This rule applies to free-text fields too** — notes, descriptions, rejection reasons, and message text (e.g., MSG01, N902) must never be hardcoded strings. These fields carry business meaning and must be derived from input data:
+
+❌ **WRONG** - Hardcoded fallback text:
+
+```jsonata
+"textualData": $exists(statusNote.description) ? statusNote.description : "Order rejected"
+```
+
+```jsonata
+"textualData": $exists($rejAction.statusNote.description) ? $rejAction.statusNote.description : "Line item rejected"
+```
+
+✅ **CORRECT** - Derive from input or throw error:
+
+```jsonata
+"textualData": $exists(statusNote.description) ? statusNote.description : $error("Input Error: rejection reason required - statusNote.description not found in input")
+```
+
+Even constructing text from input fields (e.g., `"Order " & status`) is a hardcoded template pattern — the text prefix `"Order "` is not derived from any data source.
+
 ### Rule 2: Validate Input Against Business Context
 
 **Validate that the input is logically compatible with the guidelines.** If the input requests something the guideline does not support, **throw an Input Error early** rather than attempting to map invalid data.
