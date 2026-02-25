@@ -17,7 +17,7 @@
 # 3. Cleans up old JSONata templates and guideline sets (with prompt in interactive mode)
 # 4. Fetches latest JSONata templates from the API to data/ folder
 # 5. Downloads guideline sets (JSON + PDF)
-# 6. Prompts user to continue with AGENT.md workflow (or auto-continues in non-interactive mode)
+# 6. Prompts user to continue with /jsonatagod:write-jsonata (or auto-continues in non-interactive mode)
 #
 # Usage:
 #   # Via shell script (recommended - ensures fresh code)
@@ -516,25 +516,6 @@ display_usage_instructions() {
             done
         fi
     fi
-
-    echo ""
-    echo "Next steps:"
-    echo "  1. Read the workflow guide:"
-    echo "     -> ./AGENT.md"
-    echo ""
-    echo "  2. Test a transformation:"
-    echo "     ./testTransformation.sh \\"
-    echo "       -g <OUTBOUND_GUIDELINE_SET_ID> \\"
-    echo "       -i <INBOUND_850_GUIDELINE_SET_ID> \\"
-    echo "       -e ./data/sample_855.jsonata"
-    echo ""
-    echo "  3. Get guideline details:"
-    echo "     ./getGuidelines.sh \\"
-    echo "       -g <GUIDELINE_SET_ID>"
-    echo ""
-    echo "  Tip: Run this workflow again with:"
-    echo "     ./start.sh"
-    echo ""
 }
 
 prompt_to_continue() {
@@ -570,7 +551,7 @@ prompt_to_continue() {
     echo "  - Examine JSONata template files"
     echo ""
 
-    read -rp "> Ready to proceed with AGENT.md workflow? (Y/N): " answer
+    read -rp "> Ready to proceed with /jsonatagod:write-jsonata skill? (Y/N): " answer
 
     if [[ "$(echo "$answer" | tr '[:upper:]' '[:lower:]')" != "y" ]]; then
         echo ""
@@ -657,11 +638,10 @@ main() {
     prompt_to_continue
 
     echo ""
-    echo "> Launching Claude with AGENT.md workflow..."
+    echo "> Launching Claude with write-jsonata skill..."
     echo ""
 
-    local agent_md_path="$SCRIPT_DIR/AGENT.md"
-    exec claude "Read and follow the workflow in $agent_md_path"
+    exec claude /jsonatagod:write-jsonata
 }
 
 # Execute main

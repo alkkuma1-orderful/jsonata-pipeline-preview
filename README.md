@@ -207,8 +207,6 @@ The testing workflow is iterative:
 4. **Fix** - Edit the JSONata file based on the error details
 5. **Repeat** - Re-test until `validationErrors: 0`
 
-See [AGENT.md](AGENT.md) for the complete workflow guide with detailed examples and debugging instructions.
-
 ---
 
 ## Project Structure

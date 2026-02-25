@@ -1,9 +1,6 @@
 # Example Complete Testing and Fixing JSONata Workflow
 
 ```bash
-# Step 0: Read the 850 sample to understand input structure and qualifiers
-# cat data/guideline-sets/850_from_orgill_orgillinc_v1.0/850_sample.edi
-
 # Iteration 1: Initial test
 ./testTransformation.sh \
   -g 110503 -i 109909 \

@@ -24,7 +24,7 @@ Bootstrap fetches all required files (templates, guideline sets) and pauses for 
     - Directory names are human-readable, e.g., `data/guideline-sets/850_from_orgill_orgillinc_v1.0/` for 850 (inbound), `data/guideline-sets/855_to_orgill_orgillinc_v1.0/` for 855 (outbound)
 - API is running and TOKEN is set (required for all API calls: guideline fetching, testing transformations, and 850 generation)
 
-See [cli.sh](cli.sh) for implementation details.
+See [cli.sh](../../../../cli.sh) for implementation details.
 
 ---
 
@@ -278,10 +278,10 @@ To understand guideline requirements, use the `getGuidelines.sh` script:
 ./getGuidelines.sh \
   -g <GUIDELINE_SET_ID>
 
-# Or filter by path using EDI segment notation (e.g., BAK02, PO106, ACK01)
+# Or filter by path using Orderful segment notation (e.g., transactionSets.*.beginningSegmentForPurchaseOrder)
 ./getGuidelines.sh \
   -g <GUIDELINE_SET_ID> \
-  -f <EDI_segment_name>
+  -f <ORDERFUL_PATH>
 ```
 
 The guideline response contains validation rules with:
@@ -439,17 +439,17 @@ This prevents producing invalid EDI output and surfaces business logic mismatche
 
 ## Common Error Fixes
 
-| Error Type                                 | Example                                             | Fix Approach                                                                                                                          |
-| ------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `"<value>" is not a valid input`           | `"AP" is not a valid input`                         | Check guidelines for allowed values via API. Update JSONata to map correct codes from input or throw error if unavailable.            |
-| `Element is mandatory`                     | `unitPrice: Element is mandatory`                   | Map the required field from input or 850 context. If no source exists, throw Input Error. NEVER hardcode.                             |
-| `Segment is mandatory`                     | `N1 segment is mandatory`                           | Ensure the segment is included in output. Map from appropriate source.                                                                |
-| `Loop is mandatory due to a condition set` | `N9_loop: Loop is mandatory due to a condition set` | Check guideline `conditionalUse` rules to understand when the loop becomes mandatory (e.g., N9_loop required when BAK02=RJ/RD).       |
-| `must be array`                            | `text: must be array`                               | Wrap the value in an array: `"text": [value]` instead of `"text": value`. In JSONata, use `$append([], value)` to guarantee an array. |
-| `Segment must be an array`                 | `N9_loop.0.text: Segment must be an array`          | Same as above - ensure proper array wrapping in JSONata.                                                                              |
-| `must NOT have fewer than X items`         | `items must NOT have fewer than 1 items`            | Ensure array has minimum items. Check input has required data.                                                                        |
-| `"<function>" not defined`                 | `"subtract" not defined - 19:24`                    | Use correct JSONata function with `$` prefix (e.g., `$subtract`). Check line number in error.                                         |
-| Null reference                             | `Cannot read property 'x' of undefined`             | Add null checks: `field ? field.subfield : null` or use optional chaining.                                                            |
+| Error Type                                 | Example                                             | Fix Approach                                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------- |---------------------------------------------------------------------------------------------------------------------------------|
+| `"<value>" is not a valid input`           | `"AP" is not a valid input`                         | Check guidelines for allowed values via API. Update JSONata to map correct codes from input or throw error if unavailable.      |
+| `Element is mandatory`                     | `unitPrice: Element is mandatory`                   | Map the required field from input or 850 context. If no source exists, throw Input Error. NEVER hardcode.                       |
+| `Segment is mandatory`                     | `N1 segment is mandatory`                           | Ensure the segment is included in output. Map from appropriate source.                                                          |
+| `Loop is mandatory due to a condition set` | `N9_loop: Loop is mandatory due to a condition set` | Check guideline `conditionalUse` rules to understand when the loop becomes mandatory (e.g., N9_loop required when BAK02=RJ/RD). |
+| `must be array`                            | `text: must be array`                               | Wrap the value in an array: `"text": [value]` instead of `"text": value`. In JSONata, use `[...][]` to guarantee an array.      |
+| `Segment must be an array`                 | `N9_loop.0.text: Segment must be an array`          | Same as above - ensure proper array wrapping in JSONata.                                                                        |
+| `must NOT have fewer than X items`         | `items must NOT have fewer than 1 items`            | Ensure array has minimum items. Check input has required data.                                                                  |
+| `"<function>" not defined`                 | `"subtract" not defined - 19:24`                    | Use correct JSONata function with `$` prefix (e.g., `$subtract`). Check line number in error.                                   |
+| Null reference                             | `Cannot read property 'x' of undefined`             | Add null checks: `field ? field.subfield : null` or use optional chaining.                                                      |
 
 ---
 
@@ -504,16 +504,6 @@ If errors increase or stay the same after a fix attempt, reconsider the fix appr
 
 ## Debugging Tips
 
-### Understanding the 850 Input
-
-Each inbound guideline set directory contains a `850_sample.edi` file (e.g., `data/guideline-sets/850_from_orgill_orgillinc_v1.0/850_sample.edi`). **Read this file when diagnosing source PO1 matching issues after a test run**, to understand:
-
-- What product qualifiers the 850 uses (e.g., `VN` vs `VP` for vendor items)
-- What reference qualifiers appear (e.g., `REF*IA`, `REF*CO`)
-- The segment structure and available data fields
-
-Specific values like dates and IDs are randomized (generated with faker), but the structure, qualifiers, and segment usage are functionally equivalent to what the test endpoint generates. This is critical for debugging source PO1 matching issues.
-
 ### Reading Guideline JSON Files (After First Test)
 
 Each guideline set directory contains the full guideline data as a JSON file (e.g., `data/guideline-sets/855_to_orgill_orgillinc_v1.0/110503.json`). **Read this file after the first test run**, when you have actual errors to investigate, to get a complete picture of all constraints at once:
@@ -539,19 +529,18 @@ The test results include `renderedBlueprint`, `transformationContext`, and `tran
 
 ### Querying Guideline Details via API
 
-The guideline JSON files use `path` as the field name (not `orderfulPath`), with EDI segment notation:
+The guideline JSON includes an `orderfulPath` field using Orderful JSON field names, matching the paths in validation errors:
 
-- BAK02 (acknowledgmentTypeCode) → `transactionSets.*.BAK.*.BAK02`
-- PO106 (productServiceIDQualifier) → `transactionSets.*.PO1_loop.*.PO1.*.PO106`
+- BAK02 → `transactionSets.*.beginningSegmentForPurchaseOrderAcknowledgment.*.acknowledgmentTypeCode`
+- PO106 → `transactionSets.*.PO1_loop.*.baselineItemData.*.productServiceIDQualifier`
 
-When filtering with `getGuidelines.sh`, use EDI segment names:
+Validation errors report paths using the same Orderful JSON field names (e.g., `transactionSets.0.beginningSegmentForPurchaseOrderAcknowledgment.0.acknowledgmentTypeCode: "AP" is not a valid input`), so `orderfulPath` provides a direct match for cross-referencing guideline rules.
+
+When filtering with `getGuidelines.sh -f`, use Orderful JSON field names:
 
 ```bash
-# Correct - uses EDI path notation
-./getGuidelines.sh -g 110503 -f BAK02
-
-# Won't find results - orderful JSON field names aren't in the path
-./getGuidelines.sh -g 110503 -f acknowledgmentTypeCode
+# Filter by Orderful JSON field name
+./getGuidelines.sh -g 110503 -f transactionSets.*.beginningSegmentForPurchaseOrderAcknowledgment
 ```
 
 ---
@@ -567,9 +556,9 @@ When filtering with `getGuidelines.sh`, use EDI segment names:
 
 All API interactions should be done through these shell scripts:
 
-- **[testTransformation.sh](../../testTransformation.sh)** - Tests JSONata transformations (requires TOKEN)
-- **[getGuidelines.sh](../../getGuidelines.sh)** - Fetches guideline details (requires TOKEN)
-- **[generate850.sh](../../generate850.sh)** - Generates sample 850 transactions (requires TOKEN)
+- **[testTransformation.sh](../../../../testTransformation.sh)** - Tests JSONata transformations (requires TOKEN)
+- **[getGuidelines.sh](../../../../getGuidelines.sh)** - Fetches guideline details (requires TOKEN)
+- **[generate850.sh](../../../../generate850.sh)** - Generates sample 850 transactions (requires TOKEN)
 
 ### Environment Variables
 
