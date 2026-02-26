@@ -53,6 +53,7 @@ GUIDELINE_SETS_DIR="$DATA_DIR/guideline-sets"
 INBOUND_850_GUIDELINE_SET_ID=""
 INBOUND_850_NAME_PREFIX=""
 OUTBOUND_GUIDELINE_SET_ID=""
+OUTBOUND_NAME_PREFIX=""
 TOKEN_ARG=""
 NON_INTERACTIVE=false
 
@@ -240,11 +241,20 @@ cleanup_old_files() {
     local has_old_files=false
     local jsonata_count=0
     local guideline_count=0
+    local review_count=0
 
     # Check for old JSONata templates
     if [[ -d "$DATA_DIR" ]]; then
         jsonata_count=$(find "$DATA_DIR" -maxdepth 1 -name "*.jsonata" 2>/dev/null | wc -l | tr -d ' ')
         if [[ "$jsonata_count" -gt 0 ]]; then
+            has_old_files=true
+        fi
+    fi
+
+    # Check for old review files
+    if [[ -d "$GUIDELINE_SETS_DIR" ]]; then
+        review_count=$(find "$GUIDELINE_SETS_DIR" -name "*.review.md" 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$review_count" -gt 0 ]]; then
             has_old_files=true
         fi
     fi
@@ -268,6 +278,9 @@ cleanup_old_files() {
     fi
     if [[ "$guideline_count" -gt 0 ]]; then
         echo "    - $guideline_count guideline set(s)"
+    fi
+    if [[ "$review_count" -gt 0 ]]; then
+        echo "    - $review_count review file(s)"
     fi
 
     local should_cleanup=false
@@ -295,6 +308,12 @@ cleanup_old_files() {
     if [[ "$jsonata_count" -gt 0 && -d "$DATA_DIR" ]]; then
         find "$DATA_DIR" -maxdepth 1 -name "*.jsonata" -delete 2>/dev/null || true
         echo -e "    ${GREEN}✓${NC} Removed $jsonata_count JSONata template(s)"
+    fi
+
+    # Remove old review files
+    if [[ "$review_count" -gt 0 && -d "$GUIDELINE_SETS_DIR" ]]; then
+        find "$GUIDELINE_SETS_DIR" -name "*.review.md" -delete 2>/dev/null || true
+        echo -e "    ${GREEN}✓${NC} Removed $review_count review file(s)"
     fi
 
     # Remove old guideline sets
@@ -491,6 +510,34 @@ generate_850_sample() {
     fi
 }
 
+# Copies the matching JSONata template into a guideline set directory.
+# The transaction type is extracted from the directory name prefix (e.g. "855" from "855_to_orgill_orgillinc_v1.0").
+# Usage: copy_template_to_guideline_dir <name_prefix>
+copy_template_to_guideline_dir() {
+    local name_prefix="$1"
+    if [[ -z "$name_prefix" ]]; then
+        return
+    fi
+
+    # Extract transaction type from the name prefix (first segment before '_')
+    local txn_type="${name_prefix%%_*}"
+    local template_file="$DATA_DIR/${txn_type}.template.jsonata"
+    local target_dir="$GUIDELINE_SETS_DIR/$name_prefix"
+
+    if [[ ! -f "$template_file" ]]; then
+        echo -e "  ${YELLOW}Warning: No template found for transaction type $txn_type ($template_file)${NC}"
+        return
+    fi
+
+    if [[ ! -d "$target_dir" ]]; then
+        echo -e "  ${YELLOW}Warning: Guideline set directory not found ($target_dir)${NC}"
+        return
+    fi
+
+    cp "$template_file" "$target_dir/${txn_type}.jsonata"
+    echo -e "  ${GREEN}✓${NC} Copied ${txn_type}.template.jsonata as ${txn_type}.jsonata to $name_prefix/"
+}
+
 display_usage_instructions() {
     echo ""
     echo "> Step 6: Usage Instructions"
@@ -551,7 +598,7 @@ prompt_to_continue() {
     echo "  - Examine JSONata template files"
     echo ""
 
-    read -rp "> Ready to proceed with /jsonatagod:write-jsonata skill? (Y/N): " answer
+    read -rp "> Ready to proceed with JSONata writing workflow? (Y/N): " answer
 
     if [[ "$(echo "$answer" | tr '[:upper:]' '[:lower:]')" != "y" ]]; then
         echo ""
@@ -622,7 +669,12 @@ main() {
     # Download outbound guideline set
     if [[ -n "$OUTBOUND_GUIDELINE_SET_ID" ]]; then
         download_guideline_set "$OUTBOUND_GUIDELINE_SET_ID" "outbound" "outbound"
+        OUTBOUND_NAME_PREFIX="$_DOWNLOAD_NAME_PREFIX"
     fi
+
+    # Copy matching JSONata templates into guideline set folders
+    copy_template_to_guideline_dir "$INBOUND_850_NAME_PREFIX"
+    copy_template_to_guideline_dir "$OUTBOUND_NAME_PREFIX"
 
     # Generate 850 sample transaction
     if [[ -n "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
@@ -638,10 +690,17 @@ main() {
     prompt_to_continue
 
     echo ""
-    echo "> Launching Claude with write-jsonata skill..."
+    echo "> Launching Claude with JSONata writing workflow..."
     echo ""
 
-    exec claude /jsonatagod:write-jsonata
+    # Build the prompt with directory context
+    local prompt="Use the jsonata-writer subagent to fix the jsonata, then use the jsonata-reviewer to review the output, then use the jsonata-optimizer to optimize it."
+    prompt+=" The JSONata templates are in: $DATA_DIR/"
+    if [[ -n "$OUTBOUND_NAME_PREFIX" ]]; then
+        prompt+=" The outbound guideline set is in: $GUIDELINE_SETS_DIR/$OUTBOUND_NAME_PREFIX/"
+    fi
+
+    exec claude "$prompt"
 }
 
 # Execute main

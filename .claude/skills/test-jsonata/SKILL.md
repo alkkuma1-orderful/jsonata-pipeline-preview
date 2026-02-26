@@ -1,36 +1,13 @@
 ---
-name: write-jsonata
-description: Test and fix JSONata transformation in 5 iterations
-disable-model-invocation: true
-context: fork
+name: test-jsonata
+description: Run and analyze JSONata transformation tests
 ---
 
-# JSONata Transformation Testing & Fixing Workflow
-
-## Prerequisites - Bootstrap
-
-**IMPORTANT**: This workflow assumes bootstrap has been completed. Bootstrap is run automatically before reaching this point, but if you're starting fresh:
-
-```bash
-./start.sh
-```
-
-Bootstrap fetches all required files (templates, guideline sets) and pauses for your review before proceeding to this workflow.
-
-**This document assumes:**
-
-- JSONata templates are in the `data/` folder
-- Guideline sets are in `data/guideline-sets/<name>/` as `<id>.json` and `<id>.pdf` (if downloaded during bootstrap)
-    - Directory names are human-readable, e.g., `data/guideline-sets/850_from_orgill_orgillinc_v1.0/` for 850 (inbound), `data/guideline-sets/855_to_orgill_orgillinc_v1.0/` for 855 (outbound)
-- API is running and TOKEN is set (required for all API calls: guideline fetching, testing transformations, and 850 generation)
-
-See [cli.sh](../../../../cli.sh) for implementation details.
-
----
+# JSONata Transformation Testing
 
 ## Objective
 
-Iteratively test and fix a JSONata transformation until it passes all guideline validations (error count = 0), with a maximum of 5 iterations.
+Run a JSONata transformation test and analyze the results to identify validation errors.
 
 ---
 
@@ -85,13 +62,9 @@ The JSONata transformation receives:
 
 ---
 
-## Workflow Steps
+## Step 1: Run the JSONata test
 
 **IMPORTANT: This workflow requires API access to function correctly. If any core API calls fail (authentication errors, connection errors, etc.), STOP immediately and inform the user. Do NOT attempt workarounds or continue without proper API access.**
-
-**ALWAYS start by running the test (Step 1) immediately. Do NOT read the JSONata file, guideline JSON, or 850 sample first. Test results provide the actual runtime data needed for diagnosis — pre-reading files before seeing test output wastes time and leads to speculation.**
-
-### Step 1: Run the JSONata test
 
 Execute the test command:
 
@@ -113,7 +86,7 @@ Example:
 
 The command outputs JSON directly containing the results and summary.
 
-### Step 2: Analyze the results
+## Step 2: Analyze the results
 
 The command outputs JSON results directly:
 
@@ -176,9 +149,9 @@ The command outputs JSON results directly:
 
 **Check the summary:**
 
-- If `validationErrors` is 0, STOP - the task is complete ✅
+- If `validationErrors` is 0, the test passes
 - If `accuracyScore` is 100%, all paths are correctly mapped
-- If errors exist, continue to Step 3
+- If errors exist, analyze errors for diagnosis
 
 **Understanding the accuracy score:**
 
@@ -188,7 +161,7 @@ The command outputs JSON results directly:
 - Focus on reducing `validationErrors` count rather than obsessing over the accuracy percentage
 - As you fix errors, you'll see both `validationErrors` decrease and `accuracyScore` increase
 
-### Step 3: Understand the errors
+## Step 3: Understand the errors
 
 **Only work with blueprints where `isSkipped` is `false`.** Skipped blueprints are intentionally excluded from the test run and their results are not meaningful — focus all analysis and fixes on the active blueprints.
 
@@ -206,7 +179,7 @@ Each blueprint result includes debug data that is critical for diagnosing issues
 
 For each failed blueprint in the `results` array, examine three validation stages:
 
-#### 1. Transformation Errors (`transformationSuccess: false`)
+### 1. Transformation Errors (`transformationSuccess: false`)
 
 These indicate the JSONata expression itself failed during execution:
 
@@ -225,7 +198,7 @@ These indicate the JSONata expression itself failed during execution:
 
 **The error includes a line number** (e.g., `19:24`) pointing to the problematic expression in your JSONata file.
 
-#### 2. Schema Validation Errors (`schemaValidationSuccess: false`)
+### 2. Schema Validation Errors (`schemaValidationSuccess: false`)
 
 These indicate the output structure doesn't match the X12 schema:
 
@@ -243,7 +216,7 @@ These indicate the output structure doesn't match the X12 schema:
 - `must be string` - Type mismatch
 - Missing required segments at the schema level
 
-#### 3. Guideline Validation Errors (`guidelineValidationSuccess: false`)
+### 3. Guideline Validation Errors (`guidelineValidationSuccess: false`)
 
 These indicate the output doesn't meet partner-specific guideline requirements:
 
@@ -269,172 +242,6 @@ These indicate the output doesn't meet partner-specific guideline requirements:
 - `Segment must be an array` - Field should be wrapped in an array
 - `must NOT have fewer than X items` - Array needs more items
 
-### Step 4: Get guideline details (if needed)
-
-To understand guideline requirements, use the `getGuidelines.sh` script:
-
-```bash
-# Get all guideline details
-./getGuidelines.sh \
-  -g <GUIDELINE_SET_ID>
-
-# Or filter by path using Orderful segment notation (e.g., transactionSets.*.beginningSegmentForPurchaseOrder)
-./getGuidelines.sh \
-  -g <GUIDELINE_SET_ID> \
-  -f <ORDERFUL_PATH>
-```
-
-The guideline response contains validation rules with:
-
-- `path` - EDI segment path (e.g., `transactionSets.*.BAK.*.BAK02`)
-- `use` - Whether the element is mandatory, optional, or conditional
-- `notes` - Partner-specific requirements and instructions
-- `parameters.codes` - Valid code values for the field
-- `parameters.conditionalUse` - Rules for when conditional fields become mandatory
-
-**Pay attention to `notes` fields** - they often specify:
-
-- Where to source data from (e.g., "Use PO date from 850 BEG05")
-- Business rules for conditional fields
-- Partner-specific value expectations
-
-**CRITICAL: If the guideline API returns an error (authorization error, connection error, etc.), STOP immediately and report the error to the user.** Do NOT:
-
-- Continue with workarounds or guessing
-- Use trial-and-error to find valid values
-- Make assumptions about allowed codes or conditional requirements
-- Proceed with standard EDI conventions without guideline verification
-
-Without guideline API access, you cannot accurately fix validation errors related to:
-
-- Allowed values for codes/qualifiers
-- Conditional field requirements (when fields are mandatory vs optional)
-- Partner-specific business rules
-- Required data sources and mappings
-
-If the API fails, inform the user of the error and what's needed to proceed (e.g., valid TOKEN, API availability).
-
-### Step 5: Fix the JSONata transformation
-
-Create a new JSONata file specific to the guideline set being tested. Write the fixed transformation to:
-
-```
-./data/guideline-sets/<TYPE>_<GUIDELINE_SET_ID>/<TRANSACTION_TYPE>.jsonata
-```
-
-For example, if testing guideline set `110503` for an 855 transaction, write to the existing guideline set directory:
-`./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
-
-**Important**: Do NOT modify the original template files in `data/` (e.g., `data/855.template.jsonata`). These serve as base templates. Always create guideline-specific versions under the appropriate `guideline-sets/<type>_<id>/` directory.
-
-When fixing:
-
-1. **For transformation errors**: Fix JSONata syntax or logic issues
-2. **For schema errors**: Ensure output structure matches X12 schema requirements
-3. **For guideline errors**: Map required fields from input sources
-
----
-
-## Critical Rules
-
-### Rule 0: STOP on Script Failures
-
-**If any shell script fails (connection error, timeout, etc.), STOP the workflow immediately and report the error to the user.**
-
-Shell scripts that interact with APIs (all require TOKEN):
-
-- `testTransformation.sh` - Tests JSONata transformations
-- `getGuidelines.sh` - Fetches guideline details
-- `generate850.sh` - Generates sample 850 transactions
-
-**NEVER:**
-
-- Continue with workarounds, guesses, or assumptions
-- Use trial-and-error to infer valid values
-- Make fixes based on "standard EDI conventions" without guideline verification
-- Proceed with the workflow when missing critical information
-
-**Instead:**
-
-- Report the exact error from the shell script to the user
-- Explain what information is missing and why it's needed
-- Specify what the user needs to provide (e.g., valid TOKEN, API availability)
-- Wait for the user to resolve the issue before continuing
-
-The guideline data is essential for understanding:
-
-- Allowed values for codes and qualifiers
-- Conditional field requirements
-- Partner-specific business rules
-- Required data sources and mappings
-
-Without it, you cannot accurately fix validation errors.
-
-### Rule 1: No Hardcoded Values
-
-**NEVER hardcode values** for fields that cannot be derived from:
-
-1. The simplified input payload (the main input from the blueprint)
-2. The 850 purchase order context (available via `$context.purchaseOrder`)
-3. The sender/receiver context (available via `$context.sender`, `$context.receiver`)
-
-If a mandatory field has no source data available, **throw a JSONata error**:
-
-```jsonata
-$error("Input Error: <field_name> cannot be derived - no source data available")
-```
-
-**Example - BAK04 (PO Date) is mandatory:**
-
-❌ **WRONG** - Hardcoding a fallback value:
-
-```jsonata
-"date": purchaseOrderDate ? purchaseOrderDate : $context.purchaseOrder.transactionSets[0].beginningSegmentForPurchaseOrder[0].date ? $context.purchaseOrder.transactionSets[0].beginningSegmentForPurchaseOrder.date : "20240101"
-```
-
-✅ **CORRECT** - Derive from source or throw error:
-
-```jsonata
-"date": purchaseOrderDate ? purchaseOrderDate : $context.purchaseOrder.transactionSets[0].beginningSegmentForPurchaseOrder[0].date ? $context.purchaseOrder.transactionSets[0].beginningSegmentForPurchaseOrder.date : $error("Input Error: date cannot be derived - BEG05 not found in 850")
-```
-
-This ensures data integrity and makes missing data issues visible rather than masking them with arbitrary values.
-
-**This rule applies to free-text fields too** — notes, descriptions, rejection reasons, and message text (e.g., MSG01, N902) must never be hardcoded strings. These fields carry business meaning and must be derived from input data:
-
-❌ **WRONG** - Hardcoded fallback text:
-
-```jsonata
-"textualData": $exists(statusNote.description) ? statusNote.description : "Order rejected"
-```
-
-```jsonata
-"textualData": $exists($rejAction.statusNote.description) ? $rejAction.statusNote.description : "Line item rejected"
-```
-
-✅ **CORRECT** - Derive from input or throw error:
-
-```jsonata
-"textualData": $exists(statusNote.description) ? statusNote.description : $error("Input Error: rejection reason required - statusNote.description not found in input")
-```
-
-Even constructing text from input fields (e.g., `"Order " & status`) is a hardcoded template pattern — the text prefix `"Order "` is not derived from any data source.
-
-### Rule 2: Validate Input Against Business Context
-
-**Validate that the input is logically compatible with the guidelines.** If the input requests something the guideline does not support, **throw an Input Error early** rather than attempting to map invalid data.
-
-Examples:
-
-- If the guideline only supports "Accepted" acknowledgments but input contains rejected items → throw Input Error
-- If the input structure conflicts with the guideline's allowed segments/loops → throw Input Error
-
-```jsonata
-$error("Input Error: <description> - guideline does not support <unsupported action/value>")
-```
-
-This prevents producing invalid EDI output and surfaces business logic mismatches early in the transformation process.
-
 ---
 
 ## Common Error Fixes
@@ -453,67 +260,7 @@ This prevents producing invalid EDI output and surfaces business logic mismatche
 
 ---
 
-## Data Sources Priority
-
-When fixing, use data from these sources in order of preference:
-
-1. **Simplified input payload** (main input) - scenario-specific data like:
-
-    - Line items with quantities, prices, statuses
-    - Acknowledgment codes
-    - Dates and reference numbers specific to this transaction
-
-2. **850 Purchase Order context** (`$context.purchaseOrder`) - original order data:
-
-    - PO number, dates (BEG segment)
-    - Currency code (CUR segment)
-    - Ship-to/Bill-to addresses (N1 loops)
-    - Line item details (PO1 loops)
-    - Reference numbers (REF segments)
-    - Terms and conditions
-
-3. **Sender/Receiver context** (`$context.sender`, `$context.receiver`):
-    - ISA ID and qualifiers for identification
-
-### Step 6: Iterate
-
-Return to **Step 1** and run the test again.
-
-**Stop conditions:**
-
-- ✅ **Success**: `validationErrors` in summary = 0
-- ⛔ **Max iterations**: 5 attempts have been made
-
----
-
-## Tracking Progress
-
-After each iteration, note:
-
-1. Current iteration number (1-5)
-2. Previous `validationErrors` count
-3. Current `validationErrors` count
-4. Previous `accuracyScore`
-5. Current `accuracyScore`
-6. What was fixed
-
-If errors decrease but don't reach 0, continue iterating.
-If errors increase or stay the same after a fix attempt, reconsider the fix approach.
-
----
-
 ## Debugging Tips
-
-### Reading Guideline JSON Files (After First Test)
-
-Each guideline set directory contains the full guideline data as a JSON file (e.g., `data/guideline-sets/855_to_orgill_orgillinc_v1.0/110503.json`). **Read this file after the first test run**, when you have actual errors to investigate, to get a complete picture of all constraints at once:
-
-- Allowed codes for each element (e.g., BAK02 allowed values, PO106 qualifiers)
-- Mandatory vs conditional vs optional fields
-- Conditional use rules (e.g., "PO1_loop mandatory when BAK02=AC/AD/RD")
-- Relational conditions between elements
-
-This avoids making many individual `getGuidelines.sh` API calls during the fix cycle. Use `getGuidelines.sh` for targeted lookups when you need to re-check a specific field mid-iteration.
 
 ### Using Blueprint Debug Data (Recommended)
 
@@ -527,46 +274,15 @@ The test results include `renderedBlueprint`, `transformationContext`, and `tran
 
 4. **Array wrapping issues** → Check `transformedBlueprint` to see if a field is an object when it should be an array (JSONata can collapse single-element arrays).
 
-### Querying Guideline Details via API
-
-The guideline JSON includes an `orderfulPath` field using Orderful JSON field names, matching the paths in validation errors:
-
-- BAK02 → `transactionSets.*.beginningSegmentForPurchaseOrderAcknowledgment.*.acknowledgmentTypeCode`
-- PO106 → `transactionSets.*.PO1_loop.*.baselineItemData.*.productServiceIDQualifier`
-
-Validation errors report paths using the same Orderful JSON field names (e.g., `transactionSets.0.beginningSegmentForPurchaseOrderAcknowledgment.0.acknowledgmentTypeCode: "AP" is not a valid input`), so `orderfulPath` provides a direct match for cross-referencing guideline rules.
-
-When filtering with `getGuidelines.sh -f`, use Orderful JSON field names:
-
-```bash
-# Filter by Orderful JSON field name
-./getGuidelines.sh -g 110503 -f transactionSets.*.beginningSegmentForPurchaseOrderAcknowledgment
-```
-
 ---
 
 ## Important References
 
-### Files
-
-- **JSONata Expression**: Guideline-specific file (e.g., `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
-- **Test Blueprints**: Inspectable via `renderedBlueprint` in test results (not available as raw files in workspace)
-
 ### Shell Scripts
 
-All API interactions should be done through these shell scripts:
-
-- **[testTransformation.sh](../../../../testTransformation.sh)** - Tests JSONata transformations (requires TOKEN)
-- **[getGuidelines.sh](../../../../getGuidelines.sh)** - Fetches guideline details (requires TOKEN)
-- **[generate850.sh](../../../../generate850.sh)** - Generates sample 850 transactions (requires TOKEN)
+- **[testTransformation.sh](../../../testTransformation.sh)** - Tests JSONata transformations (requires TOKEN)
 
 ### Environment Variables
 
 - `TOKEN` - Required for all API calls (guideline fetching, testing transformations, and 850 generation)
 - `API_URL` - Optional, defaults to `https://api.orderful.com`
-
----
-
-## Example Complete Workflow
-
-For complete workflow examples, see [examples.md](examples.md)
