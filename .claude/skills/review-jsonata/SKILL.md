@@ -42,7 +42,30 @@ Scan every string literal in the JSONata. For each, determine:
 
 ---
 
-## 2. Input Validation
+## 2. No Input Mutation
+
+**Goal**: The transformation must never manipulate, truncate, trim, or otherwise alter input values in ways that could change their meaning. Input data should be passed through faithfully. If the input does not conform to expectations (e.g., too long, unexpected format), the transformation should throw `$error("Input Error: ...")` rather than silently mutating the value.
+
+**What to check**:
+
+Scan the JSONata for any operations that modify input values before mapping them to the output:
+
+- **Truncation** — `$substring(value, 0, N)` or similar length-limiting operations that silently cut off data
+- **Trimming** — `$trim(value)` that removes whitespace which may be semantically significant
+- **String replacement** — `$replace()` that strips or substitutes characters from input data
+
+**Exceptions**:
+
+- Formatting conversions required by the EDI standard (e.g., date format conversion from ISO to `YYYYMMDD`) are acceptable
+- Padding operations required by the guideline (e.g., zero-padding a code to a fixed length) are acceptable
+- Code normalization for lookup table matching (e.g., `$uppercase()` on a qualifier before lookup) is acceptable **only if** the output uses the lookup result, not the mutated input
+- `$replace()` for escaping characters in JSON strings is acceptable
+
+**Severity**: CRITICAL if truncation or mutation could cause data loss or misrepresentation. HIGH if the mutation is cosmetic but not required by the guideline.
+
+---
+
+## 3. Input Validation
 
 **Goal**: The transformation should throw `$error("Input Error: ...")` when the input is incompatible with the
 guideline, rather than silently producing invalid output.
@@ -54,7 +77,7 @@ guideline, rather than silently producing invalid output.
 
 ---
 
-## 3. Unmapped Optional Fields
+## 4. Unmapped Optional Fields
 
 **Goal**: Identify optional fields defined in the guideline that are not mapped in the JSONata, but could be populated
 from available data sources.
@@ -77,7 +100,7 @@ from available data sources.
 
 ---
 
-## 4. Guideline Code Compliance
+## 5. Guideline Code Compliance
 
 **Goal**: Every hardcoded EDI code in the JSONata must be in the guideline's `parameters.codes` list for that element.
 
@@ -91,7 +114,7 @@ For each code value that appears as a string literal (e.g., `"AP"`, `"00"`, `"IA
 
 ---
 
-## 5. Unmapped Codes / Qualifiers
+## 6. Unmapped Codes / Qualifiers
 
 **Goal**: Every code or qualifier value that can appear in the input must have a corresponding entry in the JSONata's
 lookup tables. Incomplete lookup tables cause silent `undefined` values.
@@ -113,7 +136,7 @@ lookup tables. Incomplete lookup tables cause silent `undefined` values.
 
 ---
 
-## 6. Conditional Field Requirements
+## 7. Conditional Field Requirements
 
 **Goal**: Fields with `conditionalUse` rules must be present when their conditions are met.
 
@@ -127,7 +150,7 @@ Mentally trace a scenario that triggers each condition and confirm the JSONata p
 
 ---
 
-## 7. Singleton Array Coercion
+## 8. Singleton Array Coercion
 
 **Goal**: Every field that the X12 schema requires to be an array must **always** be an array, even when containing a
 single element.
@@ -158,7 +181,7 @@ $textItems := [
 
 ---
 
-## 8. Empty Loop Handling
+## 9. Empty Loop Handling
 
 **Goal**: When there are no items to populate a loop, it must be `undefined` (not `[]`). When items exist, every item
 must produce an entry.
@@ -175,7 +198,7 @@ $result := $exists(lineItems) and $count(lineItems) > 0
 
 ---
 
-## 9. Coding Patterns
+## 10. Coding Patterns
 
 **Goal**: The JSONata follows established codebase patterns for readability and correctness.
 

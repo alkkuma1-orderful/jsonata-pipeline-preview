@@ -100,7 +100,40 @@ Even constructing text from input fields (e.g., `"Order " & status`) is a hardco
 
 ---
 
-## Rule 2: Validate Input Against Business Context
+## Rule 2: No Input Mutation
+
+**NEVER manipulate, truncate, trim, or otherwise alter input values** in ways that could change their meaning. Input data should be passed through faithfully. If the input does not conform to expectations (e.g., too long, unexpected format), throw `$error("Input Error: ...")` rather than silently mutating the value.
+
+**Prohibited operations on input data**:
+
+- **Truncation** — `$substring(value, 0, N)` or similar length-limiting operations
+- **Trimming** — `$trim(value)` that removes potentially significant whitespace
+- **String replacement** — `$replace()` that strips or substitutes characters
+
+Wrong - Truncating input to fit a field length:
+
+```jsonata
+"description": $substring(item.description, 0, 80)
+```
+
+Correct - Pass through or throw error:
+
+```jsonata
+"description": $length(item.description) > 80
+  ? $error("Input Error: item description exceeds 80 characters")
+  : item.description
+```
+
+**Exceptions**:
+
+- Formatting conversions required by the EDI standard (e.g., date format from ISO to `YYYYMMDD`)
+- Padding operations required by the guideline (e.g., zero-padding a code to a fixed length)
+- Code normalization for lookup table matching (e.g., `$uppercase()` on a qualifier before lookup) — **only if** the output uses the lookup result, not the mutated input
+- `$replace()` for escaping characters in JSON strings
+
+---
+
+## Rule 3: Validate Input Against Business Context
 
 **Validate that the input is logically compatible with the guidelines.** If the input requests something the guideline does not support, **throw an Input Error early** rather than attempting to map invalid data.
 
