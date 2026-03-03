@@ -17,6 +17,7 @@
 #   --non-interactive        Run without prompts (passed to CLI)
 #   --token <token>           Bearer token for API auth (passed to CLI)
 #   --guideline-sets <ids>   Comma-separated guideline set IDs (passed to CLI)
+#   --upstream-expression <path>  Path to an upstream JSONata expression file (passed to CLI)
 #   --help                   Show CLI help
 #
 

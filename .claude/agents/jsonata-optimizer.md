@@ -30,8 +30,8 @@ Read the `.jsonata` file in the same directory as the review file. Understand th
 Copy the `.jsonata` file to `.optimized.jsonata` in the same directory. For example:
 
 ```
-data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
-→ data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.optimized.jsonata
+data/guideline-sets/<DIRECTORY_NAME>/855.jsonata
+→ data/guideline-sets/<DIRECTORY_NAME>/855.optimized.jsonata
 ```
 
 Use the Write tool to create the copy. **All edits from this point forward go to the `.optimized.jsonata` file only — never modify the original.**
@@ -56,14 +56,7 @@ For each finding:
 
 ## Step 5 — Run tests on the optimized file
 
-Run `testTransformation.sh` using the `/test-jsonata` skill, pointing to the `.optimized.jsonata` file:
-
-```bash
-./testTransformation.sh \
-  -g <OUTBOUND_GUIDELINE_SET_ID> \
-  -i <INBOUND_850_GUIDELINE_SET_ID> \
-  -e ./data/guideline-sets/<name>/<txnType>.optimized.jsonata
-```
+Run tests using the `/test-jsonata` skill, pointing to the `.optimized.jsonata` file.
 
 ## Step 6 — Compare and iterate
 

@@ -34,6 +34,7 @@
 #
 # Options:
 #   --guideline-sets <ids>   Comma-separated guideline set IDs to download (optional)
+#   --upstream-expression <path>  Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
 #   --token <token>          Bearer token for API authentication (required in non-interactive mode)
 #   --non-interactive        Run without prompts (requires --token if not in env)
 #   --help, -h               Show usage information
@@ -54,6 +55,7 @@ INBOUND_850_GUIDELINE_SET_ID=""
 INBOUND_850_NAME_PREFIX=""
 OUTBOUND_GUIDELINE_SET_ID=""
 OUTBOUND_NAME_PREFIX=""
+UPSTREAM_EXPRESSION_FILE=""
 TOKEN_ARG=""
 NON_INTERACTIVE=false
 
@@ -67,6 +69,7 @@ Usage:
 Options:
   --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID (required for generating sample 850)
   --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.)
+  --upstream-expression <path>      Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
   --token <token>                  Bearer token for API authentication (required in non-interactive mode if not in env)
   --non-interactive                Run without prompts - useful for CI/CD pipelines
   --help, -h                       Show this help message
@@ -85,6 +88,12 @@ Examples:
       --token "your-token" \\
       --850-guideline-set 109909 \\
       --outbound-guideline-set 110503
+
+  # Testing with an upstream expression (e.g., 856 for 810 testing)
+  $ ./start.sh \\
+      --850-guideline-set 109909 \\
+      --outbound-guideline-set 110536 \\
+      --upstream-expression ./data/guideline-sets/856_to_orgill_orgillinc_v1.0/856.jsonata
 
   # Direct invocation
   $ ./cli.sh
@@ -107,6 +116,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --outbound-guideline-set)
             OUTBOUND_GUIDELINE_SET_ID="$2"
+            shift 2
+            ;;
+        --upstream-expression|--asn-expression)
+            UPSTREAM_EXPRESSION_FILE="$2"
             shift 2
             ;;
         --token)
@@ -672,6 +685,19 @@ main() {
         OUTBOUND_NAME_PREFIX="$_DOWNLOAD_NAME_PREFIX"
     fi
 
+    # Validate upstream expression file if provided
+    if [[ -n "$UPSTREAM_EXPRESSION_FILE" ]]; then
+        if [[ ! "$UPSTREAM_EXPRESSION_FILE" = /* ]]; then
+            UPSTREAM_EXPRESSION_FILE="$(pwd)/$UPSTREAM_EXPRESSION_FILE"
+        fi
+        if [[ -f "$UPSTREAM_EXPRESSION_FILE" ]]; then
+            echo -e "  ${GREEN}✓${NC} Upstream expression file: $UPSTREAM_EXPRESSION_FILE"
+        else
+            echo -e "${RED}Error: Upstream expression file not found: $UPSTREAM_EXPRESSION_FILE${NC}"
+            exit 1
+        fi
+    fi
+
     # Copy matching JSONata templates into guideline set folders
     copy_template_to_guideline_dir "$INBOUND_850_NAME_PREFIX"
     copy_template_to_guideline_dir "$OUTBOUND_NAME_PREFIX"
@@ -698,6 +724,9 @@ main() {
     prompt+=" The JSONata templates are in: $DATA_DIR/"
     if [[ -n "$OUTBOUND_NAME_PREFIX" ]]; then
         prompt+=" The outbound guideline set is in: $GUIDELINE_SETS_DIR/$OUTBOUND_NAME_PREFIX/"
+    fi
+    if [[ -n "$UPSTREAM_EXPRESSION_FILE" ]]; then
+        prompt+=" The upstream expression file is: $UPSTREAM_EXPRESSION_FILE"
     fi
 
     exec claude "$prompt"

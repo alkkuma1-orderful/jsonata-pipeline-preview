@@ -74,7 +74,7 @@ When filtering with `-f`, use Orderful JSON field names:
 
 ## Reading Local Guideline JSON Files
 
-Each guideline set directory contains the full guideline data as a JSON file (e.g., `data/guideline-sets/855_to_orgill_orgillinc_v1.0/110503.json`).
+Each guideline set directory contains the full guideline data as a JSON file (e.g., `data/guideline-sets/855_to_<partner>/<guideline_set_id>.json`).
 
 The guideline JSON is a flat array — do **not** read it top-to-bottom. Use targeted searches instead.
 

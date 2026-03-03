@@ -12,6 +12,7 @@
 #   --guidelineSetId, -g              ID of the guideline set to validate against (required)
 #   --inbound850GuidelineSetId, -i    ID of the guideline set for generating inbound 850 (required)
 #   --expressionFile, -e              Path to the JSONata expression file (required)
+#   --upstreamExpressionFile, -a       Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
 #   --apiUrl, -u                      API base URL (default: https://api.orderful.com)
 #   --token, -k                       Bearer token for authentication (default: from TOKEN env var)
 #   --output, -o                      Output file path (optional, prints to console if not specified)
@@ -37,6 +38,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 GUIDELINE_SET_ID=""
 INBOUND_850_GUIDELINE_SET_ID=""
 EXPRESSION_FILE=""
+UPSTREAM_EXPRESSION_FILE=""
 TOKEN="${TOKEN:-}"
 OUTPUT_FILE=""
 
@@ -54,15 +56,16 @@ Options:
   --guidelineSetId, -g              ID of the guideline set to validate against (required)
   --inbound850GuidelineSetId, -i    ID of the guideline set for generating inbound 850 (required)
   --expressionFile, -e              Path to the JSONata expression file (required)
+  --upstreamExpressionFile, -a      Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
   --apiUrl, -u                      API base URL (default: https://api.orderful.com)
   --token, -k                       Bearer token for authentication (default: from TOKEN env var)
   --output, -o                      Output file path (optional, prints to console if not specified)
 
 Example:
-  ./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \\
+  ./testTransformation.sh \\
     -g 12345 \\
     -i 67890 \\
-    -e ./apps/platform-api/scripts/jsonataGenerator/data/sample.jsonata
+    -e ./data/guideline-sets/855_to_partner/855.jsonata
 EOF
 }
 
@@ -79,6 +82,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --expressionFile|-e)
             EXPRESSION_FILE="$2"
+            shift 2
+            ;;
+        --upstreamExpressionFile|-a)
+            UPSTREAM_EXPRESSION_FILE="$2"
             shift 2
             ;;
         --apiUrl|-u)
@@ -138,6 +145,18 @@ if [[ ! -f "$EXPRESSION_FILE" ]]; then
     exit 1
 fi
 
+# Resolve upstream expression file path (optional)
+if [[ -n "$UPSTREAM_EXPRESSION_FILE" ]]; then
+    if [[ ! "$UPSTREAM_EXPRESSION_FILE" = /* ]]; then
+        UPSTREAM_EXPRESSION_FILE="$(pwd)/$UPSTREAM_EXPRESSION_FILE"
+    fi
+
+    if [[ ! -f "$UPSTREAM_EXPRESSION_FILE" ]]; then
+        echo -e "${RED}Error: Upstream expression file not found: $UPSTREAM_EXPRESSION_FILE${NC}"
+        exit 1
+    fi
+fi
+
 # Main function
 main() {
     local expression
@@ -145,11 +164,22 @@ main() {
 
     # Create JSON payload
     local payload
-    payload=$(jq -n \
-        --arg expr "$expression" \
-        --argjson gsId "$GUIDELINE_SET_ID" \
-        --argjson i850Id "$INBOUND_850_GUIDELINE_SET_ID" \
-        '{expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id}')
+    if [[ -n "$UPSTREAM_EXPRESSION_FILE" ]]; then
+        local upstream_expression
+        upstream_expression=$(cat "$UPSTREAM_EXPRESSION_FILE")
+        payload=$(jq -n \
+            --arg expr "$expression" \
+            --arg upstreamExpr "$upstream_expression" \
+            --argjson gsId "$GUIDELINE_SET_ID" \
+            --argjson i850Id "$INBOUND_850_GUIDELINE_SET_ID" \
+            '{expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id, upstreamExpressions: {"856_SHIP_NOTICE_MANIFEST": $upstreamExpr}}')
+    else
+        payload=$(jq -n \
+            --arg expr "$expression" \
+            --argjson gsId "$GUIDELINE_SET_ID" \
+            --argjson i850Id "$INBOUND_850_GUIDELINE_SET_ID" \
+            '{expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id}')
+    fi
 
     # Make API request
     local temp_file

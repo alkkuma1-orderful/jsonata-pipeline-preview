@@ -15,11 +15,16 @@ Run a JSONata transformation test and analyze the results to identify validation
 
 Before starting, you need:
 
-1. **JSONata Expression File Path** - The JSONata file to test (e.g., `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`)
+1. **JSONata Expression File Path** (`-e`) - The JSONata file to test (e.g., `./data/guideline-sets/855_to_<partner>/855.jsonata`)
 2. **Outbound Guideline Set ID** (`-g`) - The guideline set ID to validate the output against
 3. **Inbound 850 Guideline Set ID** (`-i`) - The guideline set ID for generating the inbound 850 purchase order
+4. **Upstream Expression File Path** (`-a`, optional) - Path to an upstream JSONata expression file that provides additional transformation context (see transaction-type instruction files for specific upstream dependencies).
 
-If any of these are not specified by the user, use AskUserQuestion to gather them.
+If any of the required items are not specified by the user, use AskUserQuestion to gather them.
+
+### Upstream expression file
+
+If an upstream expression file path is provided (by the user or inherited from a parent workflow), pass it via the `-a` flag in **all** test runs. If no upstream expression path is provided, proceed without `-a`. Do not silently drop it.
 
 ---
 
@@ -36,13 +41,9 @@ The workflow tests a JSONata transformation by:
 
 ### Test Blueprints
 
-The system automatically tests against multiple scenarios (blueprints):
+The system automatically tests against multiple scenarios (blueprints). Each blueprint represents a different business scenario with specific data patterns. Blueprint names follow the convention `<txnType>_<scenario>`.
 
-- **810 (Invoice)**: standard, comprehensive, partial, credit memo, price change, allowances and charges
-- **855 (PO Acknowledgment)**: accepted, rejected, backorder, partial, mixed, price change, quantity change, split shipment
-- **856 (ASN)**: (blueprints to be added)
-
-Each blueprint represents a different business scenario with specific data patterns.
+For details on what each blueprint tests for a specific transaction type, see the transaction-type instructions file (e.g., `810.test.md`).
 
 ### Input Context
 
@@ -55,10 +56,12 @@ The JSONata transformation receives:
      "purchaseOrder": <850_data>,
      "sender": { "isaId": "...", "isaIdQualifier": "..." },
      "receiver": { "isaId": "...", "isaIdQualifier": "..." },
-     "stream": "test"
+     "stream": "test",
+     "<upstreamKey>": [<upstream_x12_json>]
    }
    ```
-   Where `<850_data>` is the generated 850 Purchase Order in Orderful JSON format
+   Where `<850_data>` is the generated 850 Purchase Order in Orderful JSON format.
+   Upstream context is **only present when the `-a` flag is provided**. It contains the X12 JSON output from applying the upstream expression to a rendered upstream blueprint. The specific context key depends on the upstream transaction type — see the transaction-type instruction file for details.
 
 ---
 
@@ -72,17 +75,30 @@ Execute the test command:
 ./testTransformation.sh \
   -g <OUTBOUND_GUIDELINE_SET_ID> \
   -i <INBOUND_850_GUIDELINE_SET_ID> \
-  -e <PATH_TO_JSONATA_FILE>
+  -e <PATH_TO_JSONATA_FILE> \
+  [-a <PATH_TO_UPSTREAM_EXPRESSION_FILE>]
 ```
 
-Example:
+Example (no upstream dependency):
 
 ```bash
 ./testTransformation.sh \
-  -g 110503 \
-  -i 109909 \
-  -e ./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata
+  -g <OUTBOUND_GUIDELINE_SET_ID> \
+  -i <INBOUND_850_GUIDELINE_SET_ID> \
+  -e ./data/guideline-sets/<855_DIRECTORY>/855.jsonata
 ```
+
+Example (with upstream expression):
+
+```bash
+./testTransformation.sh \
+  -g <OUTBOUND_GUIDELINE_SET_ID> \
+  -i <INBOUND_850_GUIDELINE_SET_ID> \
+  -e ./data/guideline-sets/<DIRECTORY>/txnType.jsonata \
+  -a ./data/guideline-sets/<UPSTREAM_DIRECTORY>/upstreamTxnType.jsonata
+```
+
+The `-a` flag is optional. When provided, the server renders an upstream blueprint, applies the upstream expression to produce X12 JSON, and includes it in the transformation context. The specific context key depends on the upstream transaction type. Without `-a`, blueprints render without upstream context data.
 
 The command outputs JSON directly containing the results and summary.
 
@@ -273,6 +289,16 @@ The test results include `renderedBlueprint`, `transformationContext`, and `tran
 3. **"not a valid input" errors** → Check `transformedBlueprint` to see the actual value being produced, then cross-reference with the guideline JSON to see what values are allowed.
 
 4. **Array wrapping issues** → Check `transformedBlueprint` to see if a field is an object when it should be an array (JSONata can collapse single-element arrays).
+
+---
+
+## Transaction-Type Specific Instructions
+
+Some transaction types have additional testing context (blueprint descriptions, common error patterns, expected behaviors) documented in dedicated instruction files within this skill's directory:
+
+- **810 Invoice**: [810.test.md](810.test.md)
+
+When testing a specific transaction type, check the corresponding instruction file for blueprint-specific guidance and known patterns.
 
 ---
 
