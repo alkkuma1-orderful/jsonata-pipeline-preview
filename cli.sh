@@ -720,7 +720,8 @@ main() {
     echo ""
 
     # Build the prompt with directory context
-    local prompt="Use the jsonata-writer subagent to fix the jsonata, then use the jsonata-reviewer to review the output, then use the jsonata-optimizer to optimize it."
+    local prompt="Use the jsonata-writer subagent to fix the jsonata, then use the jsonata-reviewer to review the output, then use the jsonata-optimizer to optimize it. Finally, use the /summarize-jsonata skill to create summary tables and a schema gaps CSV."
+
     prompt+=" The JSONata templates are in: $DATA_DIR/"
     if [[ -n "$OUTBOUND_NAME_PREFIX" ]]; then
         prompt+=" The outbound guideline set is in: $GUIDELINE_SETS_DIR/$OUTBOUND_NAME_PREFIX/"
