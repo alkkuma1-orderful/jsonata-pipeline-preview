@@ -24,6 +24,7 @@ Read these files **in order** (each informs the next):
 
 1. **Guideline JSON** — `data/guideline-sets/<selected_folder>/<id>.json`
 2. **The JSONata file under review** — the `.jsonata` file in the same folder
+3. **Simplified schema** (X12 JSON → Simplified only) — `data/guideline-sets/<selected_folder>/<txn_type>_simplified_schema.json`. This is the source of truth for allowed output field names, types, and enum values.
 
 If the selected folder also has an inbound guideline set (e.g., 850 for 855/856 responses), read that too.
 

@@ -391,8 +391,8 @@ fetch_templates() {
     echo "> Step 4: Fetching JSONata templates from API (direction: $DIRECTION)..."
 
     if [[ -z "$TOKEN" ]]; then
-        echo -e "  ${YELLOW}Warning: TOKEN not set, skipping template fetch${NC}"
-        return
+        echo -e "${RED}Error: TOKEN not set, cannot fetch templates${NC}"
+        exit 1
     fi
 
     # Map cli direction to API direction
@@ -408,7 +408,8 @@ fetch_templates() {
         -k "$TOKEN" \
         -o "$DATA_DIR" \
         ${api_direction:+-d "$api_direction"}; then
-        echo -e "  ${RED}Error: Failed to fetch templates from API${NC}"
+        echo -e "${RED}Error: Failed to fetch templates from API. Cannot proceed without templates.${NC}"
+        exit 1
     fi
 }
 
@@ -764,6 +765,25 @@ main() {
     # Generate 850 sample transaction
     if [[ -n "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
         generate_850_sample
+    fi
+
+    # For x12-json-to-simplified: download the simplified schema definition
+    # This schema is the source of truth for allowed fields, types, and enum values
+    if [[ "$DIRECTION" == "x12-json-to-simplified" && -n "$INBOUND_850_GUIDELINE_SET_ID" && -n "$INBOUND_850_NAME_PREFIX" ]]; then
+        echo ""
+        echo "> Downloading simplified schema definition..."
+        # Derive transaction type from the name prefix (e.g., "850" from "850_from_orgill_orgillinc_v1.0")
+        local txn_type="${INBOUND_850_NAME_PREFIX%%_*}"
+        local schema_output="$GUIDELINE_SETS_DIR/$INBOUND_850_NAME_PREFIX/${txn_type}_simplified_schema.json"
+        if ! "$SCRIPT_DIR/getSimplifiedSchema.sh" \
+            -t "$txn_type" \
+            -u "$API_URL" \
+            -k "$TOKEN" \
+            -o "$schema_output"; then
+            echo -e "${RED}Error: Failed to download simplified schema. Cannot proceed without schema definition.${NC}"
+            exit 1
+        fi
+        echo -e "  ${GREEN}✓${NC} Simplified schema saved to $INBOUND_850_NAME_PREFIX/${txn_type}_simplified_schema.json"
     fi
 
     # Step 6: Display usage

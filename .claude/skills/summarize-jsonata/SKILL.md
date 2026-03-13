@@ -27,6 +27,7 @@ You need:
 1. The agent results from writer and optimizer (fix descriptions)
 2. The `.review.md` file (severity ratings, findings)
 3. The guideline JSON file (`<id>.json` in the guideline set directory)
+4. The simplified schema file (`<txn_type>_simplified_schema.json`, X12 JSON → Simplified only)
 
 ---
 
@@ -66,10 +67,10 @@ Identify gaps between the guideline and the template by cross-referencing:
 
 Classify each gap using one of these `Requirement` values:
 
-- **Mandatory x12 Path** — A mandatory guideline element that has no validation ensuring it is present
-- **Mandatory Code not supported** — A code in `parameters.codes` for a mandatory element that the template cannot produce, or a code the template produces that is not in the guideline's allowed set
+- **Mandatory Path** — A mandatory guideline element that the template does not map or validate
+- **Mandatory Code not supported** — A code in `parameters.codes` for a mandatory element that has no valid mapping in the output schema (X12 JSON schema for outbound, simplified schema for inbound)
 - **Optional Path Missing** — An optional/conditional segment or element defined in the guideline but not implemented in the template
-- **Code List Partially Supported** — A code list where some but not all guideline codes are supported
+- **Code List Partially Supported** — A code list where some but not all guideline codes have valid mappings in the output schema
 
 ### CSV Format
 
@@ -100,11 +101,12 @@ Column definitions:
 
 ### How to Identify Gaps
 
-1. **Missing codes** — For each element with `parameters.codes` in the guideline, check if all codes can be produced by the template. Flag codes that cannot be produced.
-2. **Extra codes** — Check if the template's lookup tables contain codes not in the guideline's `parameters.codes`. Flag these as codes not in the allowed set.
-3. **Missing segments** — Check if any segments defined in the guideline (especially conditional ones) are not implemented in the template.
-4. **Missing validation** — For mandatory elements, check if the template validates their presence. Flag elements that could silently produce `undefined`.
-5. **Fields produced but not in guideline** — Check if the template produces fields/elements not defined in the guideline.
+1. **Collect writer-reported gaps** — The jsonata-writer outputs a schema gaps table after completing iterations. Use this as the primary source.
+2. **Missing codes** — For each element with `parameters.codes` in the guideline, check if all codes have a valid mapping in the output schema. Flag codes that cannot be mapped.
+3. **Extra codes** — Check if the template's lookup tables contain codes not in the guideline's `parameters.codes` or not in the output schema's allowed values. Flag these.
+4. **Missing segments** — Check if any segments defined in the guideline (especially conditional ones) are not implemented in the template.
+5. **Missing validation** — For mandatory elements, check if the template validates their presence. Flag elements that could silently produce `undefined`.
+6. **Check `SCHEMA GAP` comments** — Scan the JSONata file for `/* SCHEMA GAP: ... */` comments left by the writer as additional gap sources.
 
 ### Deriving Org Name
 

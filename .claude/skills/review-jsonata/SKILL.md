@@ -100,7 +100,26 @@ from available data sources.
 
 ---
 
-## 5. Guideline Code Compliance
+## 5. Simplified Schema Compliance (X12 JSON → Simplified only)
+
+**Goal**: Every output field name, type, and enum value in the JSONata must exist in the simplified schema definition (`<txn_type>_simplified_schema.json`).
+
+**How to check**:
+
+1. Read the `<txn_type>_simplified_schema.json` file from the guideline set directory
+2. For each output field in the JSONata, verify:
+   - The field name exists in the schema's `properties`
+   - The field type matches (string, number, array, object)
+   - Any string value mapped to an enum field is listed in the schema's `enum` array
+3. For each lookup table that maps X12 codes to simplified values:
+   - Verify every **output value** in the lookup is a valid enum entry in the schema
+   - Flag any invented/hallucinated values not in the schema's enum list
+
+**Severity**: CRITICAL — hallucinated enum values will pass Zod validation only when the input doesn't exercise those paths, but will fail in production.
+
+---
+
+## 6. Guideline Code Compliance (Simplified → X12 JSON only)
 
 **Goal**: Every hardcoded EDI code in the JSONata must be in the guideline's `parameters.codes` list for that element.
 
@@ -114,7 +133,7 @@ For each code value that appears as a string literal (e.g., `"AP"`, `"00"`, `"IA
 
 ---
 
-## 6. Unmapped Codes / Qualifiers
+## 7. Unmapped Codes / Qualifiers
 
 **Goal**: Every code or qualifier value that can appear in the input must have a corresponding entry in the JSONata's
 lookup tables. Incomplete lookup tables cause silent `undefined` values.
@@ -136,7 +155,7 @@ lookup tables. Incomplete lookup tables cause silent `undefined` values.
 
 ---
 
-## 7. Conditional Field Requirements
+## 8. Conditional Field Requirements
 
 **Goal**: Fields with `conditionalUse` rules must be present when their conditions are met.
 
@@ -150,7 +169,7 @@ Mentally trace a scenario that triggers each condition and confirm the JSONata p
 
 ---
 
-## 8. Singleton Array Coercion
+## 9. Singleton Array Coercion
 
 **Goal**: Every field that the X12 schema requires to be an array must **always** be an array, even when containing a
 single element.
@@ -181,7 +200,7 @@ $textItems := [
 
 ---
 
-## 9. Empty Loop Handling
+## 10. Empty Loop Handling
 
 **Goal**: When there are no items to populate a loop, it must be `undefined` (not `[]`). When items exist, every item
 must produce an entry.
@@ -198,7 +217,7 @@ $result := $exists(lineItems) and $count(lineItems) > 0
 
 ---
 
-## 10. Coding Patterns
+## 11. Coding Patterns
 
 **Goal**: The JSONata follows established codebase patterns for readability and correctness.
 

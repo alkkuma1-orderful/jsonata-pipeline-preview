@@ -169,6 +169,64 @@ This prevents producing invalid EDI output and surfaces business logic mismatche
 
 ---
 
+## Rule 4: Simplified Schema Compliance (X12 JSON → Simplified only)
+
+**When writing X12 JSON → Simplified transformations, the simplified schema definition (`<txn_type>_simplified_schema.json`) is the authoritative source of truth for the output structure.**
+
+The schema file is located at `./data/guideline-sets/<DIRECTORY_NAME>/<txn_type>_simplified_schema.json`. **Read this file before writing or fixing the JSONata.**
+
+**NEVER:**
+
+- Invent field names that do not exist in the schema
+- Use enum values (codes, qualifiers, statuses) that are not defined in the schema's `enum` arrays
+- Guess output structure based on guideline codes — the guideline defines the **input** (X12), the schema defines the **output** (Simplified)
+- Assume that because a code exists in the X12 guideline, it has a corresponding value in the simplified schema
+
+**ALWAYS:**
+
+- Check the schema's `enum` constraints before writing lookup tables — only map to values the schema allows
+- Check the schema's `properties` to confirm field names exist before mapping to them
+- Check `required` arrays to know which fields are mandatory in the output
+- If an X12 input code has no valid mapping in the simplified schema's enum values, **report it as a schema gap** (do not invent a mapping)
+- If a field exists in the guideline but has no corresponding property in the simplified schema, **report it as a schema gap**
+
+**Example — wrong (hallucinated enum value):**
+
+The guideline has code `"RL"` (Rail) for `transportationMethodTypeCode`, but the simplified schema's enum only allows `["truck", "air", "ocean", "parcel", "intermodal"]`:
+
+```jsonata
+/* WRONG: "rail" is not in the schema enum */
+"RL": "rail"
+```
+
+```jsonata
+/* CORRECT: Skip unmapped code and report as schema gap */
+/* No mapping for RL — report as schema gap */
+```
+
+**Schema gaps** are codes or fields that exist in the X12 guideline but cannot be represented in the simplified schema. These should NOT be silently mapped to invented values.
+
+**Tracking schema gaps during writing:**
+
+When you encounter a gap, add a comment in the JSONata at the relevant lookup table or mapping site:
+
+```jsonata
+/* SCHEMA GAP: <guideline_path> — code "<CODE>" (<description>) has no simplified schema mapping */
+```
+
+After completing all iterations, output a schema gaps summary table:
+
+| Guideline Path | Field/Code | Gap Type | Description |
+|---|---|---|---|
+| `transactionSets.*.TD5.*.transportationMethodTypeCode` | `RL` (Rail) | Unmapped Code | Simplified schema enum does not include a value for rail transport |
+| `transactionSets.*.N1_loop.*.N1.*.entityIdentifierCode` | `ST` (Ship To) | Unmapped Code | No corresponding party type in simplified schema |
+| `transactionSets.*.REF.*.referenceIdentificationQualifier` | `CO` (Customer Order) | Unmapped Code | No corresponding reference type in simplified schema |
+| `transactionSets.*.DTM` | entire segment | Unmapped Path | No corresponding date field in simplified schema |
+
+This table is consumed by the `/summarize-jsonata` skill to produce the final schema gaps CSV.
+
+---
+
 ## Data Sources Priority
 
 ### Simplified → X12 JSON
@@ -193,4 +251,4 @@ When writing or fixing, use data from these sources in order of preference:
 
 ### X12 JSON → Simplified
 
-The 850 OrderfulJSON is the sole data source.
+The 850 OrderfulJSON is the sole data source. The **simplified schema** (`<txn_type>_simplified_schema.json`) defines the allowed output structure, field names, types, and enum values.
