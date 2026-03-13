@@ -32,7 +32,11 @@
 #     --token "your-token" \
 #     --guideline-sets 110503,109909
 #
+#   # X12-JSON-to-Simplified mode (850 transformation development)
+#   ./cli.sh -d x12-json-to-simplified --850-guideline-set 109909
+#
 # Options:
+#   --direction, -d <dir>    Transformation direction: simplified-to-x12-json or x12-json-to-simplified (default: simplified-to-x12-json)
 #   --guideline-sets <ids>   Comma-separated guideline set IDs to download (optional)
 #   --upstream-expression <path>  Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
 #   --token <token>          Bearer token for API authentication (required in non-interactive mode)
@@ -51,6 +55,7 @@ DATA_DIR="$SCRIPT_DIR/data"
 GUIDELINE_SETS_DIR="$DATA_DIR/guideline-sets"
 
 # Default values
+DIRECTION=""
 INBOUND_850_GUIDELINE_SET_ID=""
 INBOUND_850_NAME_PREFIX=""
 OUTBOUND_GUIDELINE_SET_ID=""
@@ -67,8 +72,9 @@ Usage:
   ./cli.sh [options]
 
 Options:
+  --direction, -d <dir>            Transformation direction: simplified-to-x12-json or x12-json-to-simplified (default: simplified-to-x12-json)
   --850-guideline-set <id>         The 850 (Purchase Order) guideline set ID (required for generating sample 850)
-  --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.)
+  --outbound-guideline-set <id>    The outbound guideline set ID (855, 856, etc.) - not needed for x12-json-to-simplified
   --upstream-expression <path>      Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
   --token <token>                  Bearer token for API authentication (required in non-interactive mode if not in env)
   --non-interactive                Run without prompts - useful for CI/CD pipelines
@@ -82,7 +88,15 @@ Examples:
   # Recommended: Use the shell script launcher (ensures fresh code)
   $ ./start.sh
 
-  # Non-interactive mode for CI/CD
+  # Simplified-to-X12-JSON mode (default):
+  $ ./start.sh \\
+      --850-guideline-set 109909 \\
+      --outbound-guideline-set 110503
+
+  # X12-JSON-to-Simplified mode (850 transformation development):
+  $ ./start.sh -d x12-json-to-simplified --850-guideline-set 109909
+
+  # Non-interactive simplified-to-x12-json mode for CI/CD:
   $ ./start.sh \\
       --non-interactive \\
       --token "your-token" \\
@@ -110,6 +124,10 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --direction|-d)
+            DIRECTION="$2"
+            shift 2
+            ;;
         --850-guideline-set)
             INBOUND_850_GUIDELINE_SET_ID="$2"
             shift 2
@@ -139,6 +157,36 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# Prompt for direction if not provided
+if [[ -z "$DIRECTION" ]]; then
+    if [[ "$NON_INTERACTIVE" == "true" ]]; then
+        DIRECTION="simplified-to-x12-json"
+    else
+        echo ""
+        echo "> Select transformation direction:"
+        echo "  1) simplified-to-x12-json    - Simplified -> X12 JSON (855/856/810) (default)"
+        echo "  2) x12-json-to-simplified    - X12 JSON (850) -> Simplified"
+        echo ""
+        read -rp "> Direction (1/2): " dir_choice
+        case "$dir_choice" in
+            2|x12-json-to-simplified)
+                DIRECTION="x12-json-to-simplified"
+                ;;
+            *)
+                DIRECTION="simplified-to-x12-json"
+                ;;
+        esac
+        echo -e "  ${GREEN}✓${NC} Direction: $DIRECTION"
+    fi
+fi
+
+# Validate direction value
+if [[ "$DIRECTION" != "simplified-to-x12-json" && "$DIRECTION" != "x12-json-to-simplified" ]]; then
+    echo -e "${RED}Error: --direction (-d) must be 'simplified-to-x12-json' or 'x12-json-to-simplified'${NC}"
+    print_usage
+    exit 1
+fi
 
 # Apply CLI arg for token if provided and export for child processes
 if [[ -n "$TOKEN_ARG" ]]; then
@@ -340,17 +388,26 @@ cleanup_old_files() {
 
 fetch_templates() {
     echo ""
-    echo "> Step 4: Fetching JSONata templates from API..."
+    echo "> Step 4: Fetching JSONata templates from API (direction: $DIRECTION)..."
 
     if [[ -z "$TOKEN" ]]; then
         echo -e "  ${YELLOW}Warning: TOKEN not set, skipping template fetch${NC}"
         return
     fi
 
+    # Map cli direction to API direction
+    local api_direction=""
+    if [[ "$DIRECTION" == "simplified-to-x12-json" ]]; then
+        api_direction="simplifiedToX12Json"
+    elif [[ "$DIRECTION" == "x12-json-to-simplified" ]]; then
+        api_direction="x12JsonToSimplified"
+    fi
+
     if ! "$SCRIPT_DIR/getTemplates.sh" \
         -u "$API_URL" \
         -k "$TOKEN" \
-        -o "$DATA_DIR"; then
+        -o "$DATA_DIR" \
+        ${api_direction:+-d "$api_direction"}; then
         echo -e "  ${RED}Error: Failed to fetch templates from API${NC}"
     fi
 }
@@ -363,11 +420,12 @@ prompt_for_guideline_sets() {
     echo ""
     echo "> Download Guideline Sets"
     echo "> ========================"
+    echo "> Direction: $DIRECTION"
     echo ""
 
     # First, ask for the 850 guideline set ID
     if [[ -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
-        echo "> First, enter the 850 (Purchase Order) guideline set ID."
+        echo "> Enter the 850 (Purchase Order) guideline set ID."
         echo "> This is used to generate sample inbound 850 transactions."
         echo "> Example: 109909"
         echo ""
@@ -383,8 +441,8 @@ prompt_for_guideline_sets() {
         echo ""
     fi
 
-    # Then, ask for the outbound guideline set ID and transaction type
-    if [[ -z "$OUTBOUND_GUIDELINE_SET_ID" ]]; then
+    # Then, ask for the outbound guideline set ID (skip for x12-json-to-simplified)
+    if [[ "$DIRECTION" == "simplified-to-x12-json" && -z "$OUTBOUND_GUIDELINE_SET_ID" ]]; then
         echo "> Now enter the outbound guideline set ID."
         echo "> This is the outbound transaction type (855, 856, 810)"
         echo "> Example: 110503"
@@ -557,7 +615,7 @@ display_usage_instructions() {
     echo "> ========================="
     echo ""
 
-    echo "Available templates in data/:"
+    echo "Available templates in data/ (direction: $DIRECTION):"
     for f in "$DATA_DIR"/*.jsonata; do
         if [[ -f "$f" ]]; then
             echo "  - $(basename "$f")"
@@ -593,7 +651,7 @@ prompt_to_continue() {
 
     # Show what was fetched
     echo "> All files have been fetched:"
-    echo "  - JSONata templates fetched to data/"
+    echo "  - JSONata templates fetched to data/ (direction: $DIRECTION)"
 
     if [[ -d "$GUIDELINE_SETS_DIR" ]]; then
         local guideline_count
@@ -669,11 +727,12 @@ main() {
     fi
 
     # Step 5: Parse and download guideline sets
+    # prompt_for_guideline_sets skips outbound prompt when direction=inbound
     if [[ -z "$OUTBOUND_GUIDELINE_SET_ID" && -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
         prompt_for_guideline_sets
     fi
 
-    # Download 850 guideline set first
+    # Download 850 guideline set
     if [[ -n "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
         download_guideline_set "$INBOUND_850_GUIDELINE_SET_ID" "850" "850"
         INBOUND_850_NAME_PREFIX="$_DOWNLOAD_NAME_PREFIX"

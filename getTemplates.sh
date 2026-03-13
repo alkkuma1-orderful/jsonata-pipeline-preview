@@ -13,6 +13,7 @@
 #   --token, -k               Bearer token for authentication (default: from TOKEN env var)
 #   --output-dir, -o          Output directory (default: ./data)
 #   --transaction-types, -t   Comma-separated transaction types (default: 810,850,855,856)
+#   --direction, -d           Template direction: simplifiedToX12Json or x12JsonToSimplified
 #   --help, -h                Show usage information
 #
 # Environment variables:
@@ -20,11 +21,14 @@
 #   API_URL        API base URL (overridden by --apiUrl)
 #
 # Examples:
-#   # Fetch all default templates
+#   # Fetch all default templates (simplifiedToX12Json direction)
 #   ./getTemplates.sh
 #
 #   # Fetch specific transaction types
 #   ./getTemplates.sh -t 855,856
+#
+#   # Fetch inbound (x12JsonToSimplified) templates
+#   ./getTemplates.sh -d x12JsonToSimplified
 #
 #   # Fetch with explicit token
 #   ./getTemplates.sh -k "your-token"
@@ -40,6 +44,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 TOKEN="${TOKEN:-}"
 OUTPUT_DIR="$SCRIPT_DIR/data"
 TRANSACTION_TYPES="810,850,855,856"
+DIRECTION=""
 
 # Print usage
 print_usage() {
@@ -53,14 +58,18 @@ Options:
   --token, -k               Bearer token for authentication (default: from TOKEN env var)
   --output-dir, -o          Output directory (default: ./data)
   --transaction-types, -t   Comma-separated transaction types (default: 810,850,855,856)
+  --direction, -d           Template direction: simplifiedToX12Json or x12JsonToSimplified
   --help, -h                Show usage information
 
 Examples:
-  # Fetch all default templates
+  # Fetch all default templates (simplifiedToX12Json direction)
   ./getTemplates.sh
 
   # Fetch specific transaction types
   ./getTemplates.sh -t 855,856
+
+  # Fetch inbound (x12JsonToSimplified) templates
+  ./getTemplates.sh -d x12JsonToSimplified
 
   # Fetch with explicit token
   ./getTemplates.sh -k "your-token"
@@ -84,6 +93,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --transaction-types|-t)
             TRANSACTION_TYPES="$2"
+            shift 2
+            ;;
+        --direction|-d)
+            DIRECTION="$2"
             shift 2
             ;;
         --help|-h)
@@ -151,11 +164,16 @@ fetch_template() {
     temp_file=$(mktemp)
     trap 'rm -f $temp_file' RETURN
 
+    local url="$API_URL/v2/transformations/templates?language=JSONATA&transactionType=${tx_type_enum}"
+    if [[ -n "$DIRECTION" ]]; then
+        url="${url}&direction=${DIRECTION}"
+    fi
+
     local http_code
     http_code=$(curl -s -o "$temp_file" -w "%{http_code}" \
         -H "Authorization: Bearer $TOKEN" \
         --connect-timeout 10 \
-        "$API_URL/v2/transformations/templates?language=JSONATA&transactionType=${tx_type_enum}" 2>/dev/null || echo "000")
+        "$url" 2>/dev/null || echo "000")
 
     if [[ "$http_code" != "200" ]]; then
         if [[ "$http_code" == "401" || "$http_code" == "403" ]]; then
@@ -194,6 +212,9 @@ fetch_template() {
 main() {
     echo "> Fetching JSONata templates from API..."
     echo "> API URL: $API_URL"
+    if [[ -n "$DIRECTION" ]]; then
+        echo "> Direction: $DIRECTION"
+    fi
     echo ""
 
     # Split transaction types by comma

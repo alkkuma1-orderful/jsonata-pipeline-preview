@@ -3,14 +3,20 @@
 # Tests a JSONata transformation against guideline validation.
 #
 # Usage:
-#   ./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \
+#   ./testTransformation.sh \
 #     --guidelineSetId <id> \
 #     --inbound850GuidelineSetId <id> \
 #     --expressionFile <path-to-jsonata-file>
 #
+#   ./testTransformation.sh \
+#     --direction x12-json-to-simplified \
+#     --guidelineSetId <850_guideline_set_id> \
+#     --expressionFile <path-to-850.jsonata>
+#
 # Options:
+#   --direction, -d                   Transformation direction: simplified-to-x12-json or x12-json-to-simplified (default: simplified-to-x12-json)
 #   --guidelineSetId, -g              ID of the guideline set to validate against (required)
-#   --inbound850GuidelineSetId, -i    ID of the guideline set for generating inbound 850 (required)
+#   --inbound850GuidelineSetId, -i    ID of the guideline set for generating inbound 850 (required for simplified-to-x12-json)
 #   --expressionFile, -e              Path to the JSONata expression file (required)
 #   --upstreamExpressionFile, -a       Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
 #   --apiUrl, -u                      API base URL (default: https://api.orderful.com)
@@ -21,11 +27,12 @@
 #   TOKEN          Bearer token for authentication
 #   API_URL        API base URL (overridden by --apiUrl)
 #
-# Example:
-#   ./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \
-#     -g 12345 \
-#     -i 67890 \
-#     -e ./apps/platform-api/scripts/jsonataGenerator/data/sample.jsonata
+# Examples:
+#   # Simplified to X12 JSON (default):
+#   ./testTransformation.sh -g 12345 -i 67890 -e ./data/guideline-sets/855_to_partner/855.jsonata
+#
+#   # X12 JSON to Simplified:
+#   ./testTransformation.sh -d x12-json-to-simplified -g 12345 -e ./data/guideline-sets/850_from_orgill_orgillinc_v1.0/850.jsonata
 #
 
 set -e
@@ -35,6 +42,7 @@ set -e
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # Default values
+DIRECTION=""
 GUIDELINE_SET_ID=""
 INBOUND_850_GUIDELINE_SET_ID=""
 EXPRESSION_FILE=""
@@ -47,31 +55,42 @@ print_usage() {
     cat << EOF
 
 Usage:
-  ./apps/platform-api/scripts/jsonataGenerator/testTransformation.sh \\
+  ./testTransformation.sh \\
     --guidelineSetId <id> \\
     --inbound850GuidelineSetId <id> \\
     --expressionFile <path-to-jsonata-file>
 
+  ./testTransformation.sh \\
+    --direction x12-json-to-simplified \\
+    --guidelineSetId <850_guideline_set_id> \\
+    --expressionFile <path-to-850.jsonata>
+
 Options:
+  --direction, -d                   Transformation direction: simplified-to-x12-json or x12-json-to-simplified (default: simplified-to-x12-json)
   --guidelineSetId, -g              ID of the guideline set to validate against (required)
-  --inbound850GuidelineSetId, -i    ID of the guideline set for generating inbound 850 (required)
+  --inbound850GuidelineSetId, -i    ID of the guideline set for generating inbound 850 (required for simplified-to-x12-json)
   --expressionFile, -e              Path to the JSONata expression file (required)
   --upstreamExpressionFile, -a      Path to an upstream JSONata expression file (optional, e.g., 856 for 810 testing)
   --apiUrl, -u                      API base URL (default: https://api.orderful.com)
   --token, -k                       Bearer token for authentication (default: from TOKEN env var)
   --output, -o                      Output file path (optional, prints to console if not specified)
 
-Example:
-  ./testTransformation.sh \\
-    -g 12345 \\
-    -i 67890 \\
-    -e ./data/guideline-sets/855_to_partner/855.jsonata
+Examples:
+  # Simplified to X12 JSON (default):
+  ./testTransformation.sh -g 12345 -i 67890 -e ./data/guideline-sets/855_to_partner/855.jsonata
+
+  # X12 JSON to Simplified:
+  ./testTransformation.sh -d x12-json-to-simplified -g 12345 -e ./data/guideline-sets/850_from_orgill_orgillinc_v1.0/850.jsonata
 EOF
 }
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --direction|-d)
+            DIRECTION="$2"
+            shift 2
+            ;;
         --guidelineSetId|-g)
             GUIDELINE_SET_ID="$2"
             shift 2
@@ -110,6 +129,18 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# Default direction
+if [[ -z "$DIRECTION" ]]; then
+    DIRECTION="simplified-to-x12-json"
+fi
+
+# Validate direction value
+if [[ "$DIRECTION" != "simplified-to-x12-json" && "$DIRECTION" != "x12-json-to-simplified" ]]; then
+    echo -e "${RED}Error: --direction (-d) must be 'simplified-to-x12-json' or 'x12-json-to-simplified'${NC}"
+    print_usage
+    exit 1
+fi
+
 # Validate required arguments
 if [[ -z "$GUIDELINE_SET_ID" ]]; then
     echo -e "${RED}Error: --guidelineSetId (-g) is required${NC}"
@@ -117,8 +148,8 @@ if [[ -z "$GUIDELINE_SET_ID" ]]; then
     exit 1
 fi
 
-if [[ -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
-    echo -e "${RED}Error: --inbound850GuidelineSetId (-i) is required${NC}"
+if [[ "$DIRECTION" == "simplified-to-x12-json" && -z "$INBOUND_850_GUIDELINE_SET_ID" ]]; then
+    echo -e "${RED}Error: --inbound850GuidelineSetId (-i) is required for simplified-to-x12-json direction${NC}"
     print_usage
     exit 1
 fi
@@ -162,23 +193,40 @@ main() {
     local expression
     expression=$(cat "$EXPRESSION_FILE")
 
+    # Map CLI direction to API direction
+    local api_direction=""
+    if [[ "$DIRECTION" == "simplified-to-x12-json" ]]; then
+        api_direction="simplifiedToX12Json"
+    elif [[ "$DIRECTION" == "x12-json-to-simplified" ]]; then
+        api_direction="x12JsonToSimplified"
+    fi
+
     # Create JSON payload
     local payload
-    if [[ -n "$UPSTREAM_EXPRESSION_FILE" ]]; then
+    if [[ "$DIRECTION" == "x12-json-to-simplified" ]]; then
+        # For x12-json-to-simplified, guidelineSetId is the 850 guideline; pass it as inbound850GuidelineSetId too
+        payload=$(jq -n \
+            --arg dir "$api_direction" \
+            --arg expr "$expression" \
+            --argjson gsId "$GUIDELINE_SET_ID" \
+            '{direction: $dir, expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $gsId}')
+    elif [[ -n "$UPSTREAM_EXPRESSION_FILE" ]]; then
         local upstream_expression
         upstream_expression=$(cat "$UPSTREAM_EXPRESSION_FILE")
         payload=$(jq -n \
+            --arg dir "$api_direction" \
             --arg expr "$expression" \
             --arg upstreamExpr "$upstream_expression" \
             --argjson gsId "$GUIDELINE_SET_ID" \
             --argjson i850Id "$INBOUND_850_GUIDELINE_SET_ID" \
-            '{expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id, upstreamExpressions: {"856_SHIP_NOTICE_MANIFEST": $upstreamExpr}}')
+            '{direction: $dir, expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id, upstreamExpressions: {"856_SHIP_NOTICE_MANIFEST": $upstreamExpr}}')
     else
         payload=$(jq -n \
+            --arg dir "$api_direction" \
             --arg expr "$expression" \
             --argjson gsId "$GUIDELINE_SET_ID" \
             --argjson i850Id "$INBOUND_850_GUIDELINE_SET_ID" \
-            '{expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id}')
+            '{direction: $dir, expression: $expr, guidelineSetId: $gsId, inbound850GuidelineSetId: $i850Id}')
     fi
 
     # Make API request

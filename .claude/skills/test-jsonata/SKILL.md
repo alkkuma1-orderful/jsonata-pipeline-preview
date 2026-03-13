@@ -13,12 +13,24 @@ Run a JSONata transformation test and analyze the results to identify validation
 
 ## Prerequisites: Gather Required Information
 
-Before starting, you need:
+Before starting, determine the **direction** of the transformation:
+
+- **Simplified → X12 JSON** (default): Simplified input → X12 (e.g., 855, 810)
+- **X12 JSON → Simplified**: X12 JSON → Simplified output (e.g., 850 → Simplified PurchaseOrder)
+
+### Simplified → X12 JSON prerequisites
 
 1. **JSONata Expression File Path** (`-e`) - The JSONata file to test (e.g., `./data/guideline-sets/855_to_<partner>/855.jsonata`)
 2. **Outbound Guideline Set ID** (`-g`) - The guideline set ID to validate the output against
 3. **Inbound 850 Guideline Set ID** (`-i`) - The guideline set ID for generating the inbound 850 purchase order
-4. **Upstream Expression File Path** (`-a`, optional) - Path to an upstream JSONata expression file that provides additional transformation context (see transaction-type instruction files for specific upstream dependencies).
+4. **Upstream Expression File Path** (`-a`, optional) - Path to an upstream JSONata expression file that provides additional transformation context (see transaction-type instruction files for specific upstream dependencies)
+
+### X12 JSON → Simplified prerequisites
+
+1. **JSONata Expression File Path** (`-e`) - The JSONata file to test (e.g., `./data/guideline-sets/850_from_<partner>/850.jsonata`)
+2. **850 Guideline Set ID** (`-g`) - The 850 guideline set ID (used for both generation and validation)
+
+No `-i` flag needed — the CLI reuses `-g` for both purposes.
 
 If any of the required items are not specified by the user, use AskUserQuestion to gather them.
 
@@ -32,12 +44,20 @@ If an upstream expression file path is provided (by the user or inherited from a
 
 ### What is being tested
 
+#### Simplified → X12 JSON
+
 The workflow tests a JSONata transformation by:
 
 1. Generating a sample 850 Purchase Order from the inbound guideline set
 2. Transforming it to a simplified Purchase Order format
 3. Running the JSONata expression against multiple test blueprints (scenarios)
 4. Validating the output against schema and guideline rules
+
+#### X12 JSON → Simplified
+
+1. Generates a sample 850 from the guideline set
+2. Runs the JSONata expression against the 850 input (1 blueprint)
+3. Validates the simplified output against schema and completeness checks
 
 ### Test Blueprints
 
@@ -46,6 +66,8 @@ The system automatically tests against multiple scenarios (blueprints). Each blu
 For details on what each blueprint tests for a specific transaction type, see the transaction-type instructions file (e.g., `810.test.md`).
 
 ### Input Context
+
+#### Simplified → X12 JSON
 
 The JSONata transformation receives:
 
@@ -63,13 +85,17 @@ The JSONata transformation receives:
    Where `<850_data>` is the generated 850 Purchase Order in Orderful JSON format.
    Upstream context is **only present when the `-a` flag is provided**. It contains the X12 JSON output from applying the upstream expression to a rendered upstream blueprint. The specific context key depends on the upstream transaction type — see the transaction-type instruction file for details.
 
+#### X12 JSON → Simplified
+
+The JSONata transformation receives the **850 OrderfulJSON directly as the main input** — there is no `$context.purchaseOrder` wrapping.
+
 ---
 
 ## Step 1: Run the JSONata test
 
 **IMPORTANT: This workflow requires API access to function correctly. If any core API calls fail (authentication errors, connection errors, etc.), STOP immediately and inform the user. Do NOT attempt workarounds or continue without proper API access.**
 
-Execute the test command:
+### Simplified → X12 JSON
 
 ```bash
 ./testTransformation.sh \
@@ -100,6 +126,17 @@ Example (with upstream expression):
 
 The `-a` flag is optional. When provided, the server renders an upstream blueprint, applies the upstream expression to produce X12 JSON, and includes it in the transformation context. The specific context key depends on the upstream transaction type. Without `-a`, blueprints render without upstream context data.
 
+### X12 JSON → Simplified
+
+```bash
+./testTransformation.sh \
+  -d x12-json-to-simplified \
+  -g <850_GUIDELINE_SET_ID> \
+  -e <PATH_TO_850_JSONATA_FILE>
+```
+
+No `-i` flag needed. The `-a` (upstream) flag is not applicable for X12 JSON → Simplified.
+
 The command outputs JSON directly containing the results and summary.
 
 ## Step 2: Analyze the results
@@ -121,10 +158,10 @@ The command outputs JSON results directly:
           "transformedBlueprint": { "interchangeControlHeader": ["..."], "transactionSets": ["..."] },
           "transformationSuccess": true,
           "transformationError": null,
-          "schemaValidationSuccess": true,
-          "schemaValidationErrors": [],
-          "guidelineValidationSuccess": false,
-          "guidelineValidationErrors": ["transactionSets.0.beginningSegmentForPurchaseOrderAcknowledgment.0.acknowledgmentTypeCode: \"AP\" is not a valid input", "transactionSets.0.referenceInformation.1.referenceIdentificationQualifier: \"CO\" is not a valid input"]
+          "validationErrors": [
+            { "path": "transactionSets.0.beginningSegmentForPurchaseOrderAcknowledgment.0.acknowledgmentTypeCode", "message": "\"AP\" is not a valid input", "source": "guideline" },
+            { "path": "transactionSets.0.referenceInformation.1.referenceIdentificationQualifier", "message": "\"CO\" is not a valid input", "source": "guideline" }
+          ]
         },
         {
           "blueprintName": "855_backorder",
@@ -133,10 +170,11 @@ The command outputs JSON results directly:
           "transformedBlueprint": { "transactionSets": ["..."] },
           "transformationSuccess": true,
           "transformationError": null,
-          "schemaValidationSuccess": false,
-          "schemaValidationErrors": ["transactionSets.0.N9_loop.0.text: must be array"],
-          "guidelineValidationSuccess": false,
-          "guidelineValidationErrors": ["transactionSets.0.N9_loop.0.text: Segment must be an array", "transactionSets.0.PO1_loop.0.baselineItemData.0.unitPrice: Element is mandatory"]
+          "validationErrors": [
+            { "path": "transactionSets.0.N9_loop.0.text", "message": "must be array", "source": "schema" },
+            { "path": "transactionSets.0.N9_loop.0.text", "message": "Segment must be an array", "source": "guideline" },
+            { "path": "transactionSets.0.PO1_loop.0.baselineItemData.0.unitPrice", "message": "Element is mandatory", "source": "guideline" }
+          ]
         },
         {
           "blueprintName": "855_quantityChange",
@@ -145,10 +183,7 @@ The command outputs JSON results directly:
           "transformedBlueprint": null,
           "transformationSuccess": false,
           "transformationError": "Unexpected error: \"subtract\" not defined in [object Object] - 19:24",
-          "schemaValidationSuccess": false,
-          "schemaValidationErrors": [],
-          "guidelineValidationSuccess": false,
-          "guidelineValidationErrors": []
+          "validationErrors": []
         }
       ]
     }
@@ -171,11 +206,16 @@ The command outputs JSON results directly:
 
 **Understanding the accuracy score:**
 
+For **Simplified → X12 JSON**:
 - The accuracy score represents the percentage of guideline paths correctly implemented
 - Formula: `(total_paths - error_paths) / total_paths * 100`
 - **Can be negative** if errors affect more unique paths than total paths (due to how errors are counted across multiple blueprints)
-- Focus on reducing `validationErrors` count rather than obsessing over the accuracy percentage
-- As you fix errors, you'll see both `validationErrors` decrease and `accuracyScore` increase
+
+For **X12 JSON → Simplified**:
+- Percentage of eligible input values found in the output (completeness)
+- Measures how much of the 850 input data was successfully mapped to the simplified output
+
+In both cases, focus on reducing `validationErrors` count. As you fix errors, both metrics improve.
 
 ## Step 3: Understand the errors
 
@@ -214,17 +254,13 @@ These indicate the JSONata expression itself failed during execution:
 
 **The error includes a line number** (e.g., `19:24`) pointing to the problematic expression in your JSONata file.
 
-### 2. Schema Validation Errors (`schemaValidationSuccess: false`)
+### 2. Validation Errors (`validationErrors` array)
 
-These indicate the output structure doesn't match the X12 schema:
+Each error is a structured object with `path`, `message`, and `source`. Filter by `source` to understand the error type:
 
-**Example errors:**
+#### Schema errors (`source: "schema"`)
 
-```json
-"schemaValidationErrors": [
-  "transactionSets.0.N9_loop.0.text: must be array"
-]
-```
+The output structure doesn't match the expected schema (X12 JSON Schema for Simplified → X12 JSON, Zod PurchaseOrderSchema for X12 JSON → Simplified).
 
 **Common errors:**
 
@@ -232,21 +268,9 @@ These indicate the output structure doesn't match the X12 schema:
 - `must be string` - Type mismatch
 - Missing required segments at the schema level
 
-### 3. Guideline Validation Errors (`guidelineValidationSuccess: false`)
+#### Guideline errors (`source: "guideline"`)
 
-These indicate the output doesn't meet partner-specific guideline requirements:
-
-**Example errors:**
-
-```json
-"guidelineValidationErrors": [
-  "transactionSets.0.beginningSegmentForPurchaseOrderAcknowledgment.0.acknowledgmentTypeCode: \"AP\" is not a valid input",
-  "transactionSets.0.referenceInformation.1.referenceIdentificationQualifier: \"CO\" is not a valid input",
-  "transactionSets.0.PO1_loop.0.baselineItemData.0.unitPrice: Element is mandatory"
-]
-```
-
-**Error format:** `"<orderfulPath>: <message>"`
+Partner-specific guideline rule violations (Simplified → X12 JSON only).
 
 **Common error types:**
 
@@ -257,6 +281,10 @@ These indicate the output doesn't meet partner-specific guideline requirements:
 - `Loop is mandatory due to a condition set` - A conditionally required loop is missing (check guideline `conditionalUse` rules)
 - `Segment must be an array` - Field should be wrapped in an array
 - `must NOT have fewer than X items` - Array needs more items
+
+#### Completeness errors (`source: "completeness"`)
+
+Input values not found in the transformation output (X12 JSON → Simplified only). These include extra fields: `fieldType` (value/code/date), `use` (mandatory/optional/conditional), and `inputValue`.
 
 ---
 
@@ -280,6 +308,8 @@ These indicate the output doesn't meet partner-specific guideline requirements:
 
 ### Using Blueprint Debug Data (Recommended)
 
+#### Simplified → X12 JSON
+
 The test results include `renderedBlueprint`, `transformationContext`, and `transformedBlueprint` for each blueprint. **Always use these to understand data shapes.** Key debugging patterns:
 
 1. **"Element is mandatory" errors** → Check `transformedBlueprint` to confirm the field is actually missing (not just null). Then check `transformationContext.purchaseOrder` to see if the source data exists in the 850.
@@ -289,6 +319,10 @@ The test results include `renderedBlueprint`, `transformationContext`, and `tran
 3. **"not a valid input" errors** → Check `transformedBlueprint` to see the actual value being produced, then cross-reference with the guideline JSON to see what values are allowed.
 
 4. **Array wrapping issues** → Check `transformedBlueprint` to see if a field is an object when it should be an array (JSONata can collapse single-element arrays).
+
+#### X12 JSON → Simplified
+
+For X12 JSON → Simplified, `transformationContext` is less relevant — the 850 IS the main input (visible in `renderedBlueprint`). Focus on comparing `renderedBlueprint` (input 850) against `transformedBlueprint` (output SimplifiedPO).
 
 ---
 

@@ -180,7 +180,9 @@ Once bootstrapped, you can run these scripts directly:
 
 # Fetch JSONata templates from the API
 ./getTemplates.sh
-./getTemplates.sh -t 855,856   # Specific transaction types
+./getTemplates.sh -t 855,856                       # Specific transaction types
+./getTemplates.sh -d x12JsonToSimplified            # Inbound (X12 JSON → Simplified) templates
+./getTemplates.sh -t 850 -d x12JsonToSimplified     # Specific type + direction
 
 # Fetch guideline rules from the API
 ./getGuidelines.sh -g <GUIDELINE_SET_ID>

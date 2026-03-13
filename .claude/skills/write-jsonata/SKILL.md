@@ -17,7 +17,8 @@ Write the JSONata file specific to the guideline set being tested:
 ./data/guideline-sets/<DIRECTORY_NAME>/<TRANSACTION_TYPE>.jsonata
 ```
 
-For example: `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
+Simplified → X12 JSON example: `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
+X12 JSON → Simplified example: `./data/guideline-sets/850_from_orgill_orgillinc_v1.0/850.jsonata`
 
 **Do NOT modify** the original template files in `data/` (e.g., `data/855.template.jsonata`). These serve as base templates. Always create guideline-specific versions under the appropriate `guideline-sets/` directory.
 
@@ -25,9 +26,19 @@ For example: `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
 
 ## Fixing by Error Type
 
+Filter `validationErrors` by `source` to diagnose:
+
+### Simplified → X12 JSON
+
 1. **Transformation errors** (`transformationSuccess: false`): Fix JSONata syntax or logic issues
-2. **Schema errors** (`schemaValidationSuccess: false`): Ensure output structure matches X12 schema requirements
-3. **Guideline errors** (`guidelineValidationSuccess: false`): Map required fields from input sources
+2. **Schema errors** (`source: "schema"`): Ensure output structure matches X12 schema requirements
+3. **Guideline errors** (`source: "guideline"`): Map required fields from input sources
+
+### X12 JSON → Simplified
+
+1. **Transformation errors** (`transformationSuccess: false`): Fix JSONata syntax or logic issues
+2. **Schema errors** (`source: "schema"`): Use the error messages to identify and fix structural issues in the output
+3. **Completeness errors** (`source: "completeness"`): Input values not found in the output — trace each `inputValue` back to the JSONata and add/fix the mapping
 
 ---
 
@@ -52,11 +63,19 @@ For example: `./data/guideline-sets/855_to_orgill_orgillinc_v1.0/855.jsonata`
 
 ## Rule 1: No Hardcoded Values
 
-**NEVER hardcode values** for fields that cannot be derived from:
+**NEVER hardcode values** for fields that cannot be derived from the available data sources.
+
+**Simplified → X12 JSON** sources:
 
 1. The simplified input payload (the main input from the blueprint)
 2. The 850 purchase order context (available via `$context.purchaseOrder`)
 3. The sender/receiver context (available via `$context.sender`, `$context.receiver`)
+
+**X12 JSON → Simplified** sources:
+
+1. The 850 OrderfulJSON (the main input — raw `OrderfulX12JsonTransactionMessage`)
+
+There is no `$context.purchaseOrder` for X12 JSON → Simplified — the 850 IS the input. Data flows from X12 segments/elements into simplified fields.
 
 If a mandatory field has no source data available, **throw a JSONata error**:
 
@@ -152,6 +171,8 @@ This prevents producing invalid EDI output and surfaces business logic mismatche
 
 ## Data Sources Priority
 
+### Simplified → X12 JSON
+
 When writing or fixing, use data from these sources in order of preference:
 
 1. **Simplified input payload** (main input) - scenario-specific data like:
@@ -169,3 +190,7 @@ When writing or fixing, use data from these sources in order of preference:
 
 3. **Sender/Receiver context** (`$context.sender`, `$context.receiver`):
     - ISA ID and qualifiers for identification
+
+### X12 JSON → Simplified
+
+The 850 OrderfulJSON is the sole data source.
