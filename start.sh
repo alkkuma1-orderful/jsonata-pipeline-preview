@@ -58,18 +58,38 @@ if [[ "$SKIP_UPDATE" == "false" ]]; then
     cd "$SCRIPT_DIR"
 
     if [[ -d ".git" ]]; then
-        # Check for uncommitted changes
-        if [[ -n "$(git status --porcelain)" ]]; then
-            echo -e "  ${YELLOW}Warning: Uncommitted changes detected${NC}"
-            echo "  Skipping git pull to preserve local changes"
-        else
-            BRANCH=$(git rev-parse --abbrev-ref HEAD)
-            echo "  Current branch: $BRANCH"
-            if git pull; then
-                echo -e "  ${GREEN}✓ Workspace updated${NC}"
+        BRANCH=$(git rev-parse --abbrev-ref HEAD)
+        echo "  Current branch: $BRANCH"
+
+        # Fetch latest changes from remote
+        if git fetch origin "$BRANCH" --quiet 2>/dev/null; then
+            # Check if there are upstream changes
+            LOCAL=$(git rev-parse HEAD)
+            REMOTE=$(git rev-parse "origin/$BRANCH" 2>/dev/null)
+
+            if [[ "$LOCAL" == "$REMOTE" ]]; then
+                echo -e "  ${GREEN}✓ Already up to date${NC}"
             else
-                echo -e "  ${YELLOW}Warning: git pull failed, continuing...${NC}"
+                # Attempt to merge remote changes
+                if git merge "origin/$BRANCH" --no-edit --quiet 2>/dev/null; then
+                    echo -e "  ${GREEN}✓ Updated to latest version${NC}"
+                else
+                    # Merge failed — abort and restore clean state
+                    git merge --abort 2>/dev/null
+                    echo ""
+                    echo -e "  ${YELLOW}╔══════════════════════════════════════════════════════════╗${NC}"
+                    echo -e "  ${YELLOW}║  Unable to auto-update — your copy may be out of date.  ║${NC}"
+                    echo -e "  ${YELLOW}║  The tool will continue to work, but you may be missing ║${NC}"
+                    echo -e "  ${YELLOW}║  the latest improvements. Contact the development team  ║${NC}"
+                    echo -e "  ${YELLOW}║  if this message persists.                              ║${NC}"
+                    echo -e "  ${YELLOW}╚══════════════════════════════════════════════════════════╝${NC}"
+                    echo ""
+                    read -r -p "  Press Enter to continue..."
+                    echo ""
+                fi
             fi
+        else
+            echo -e "  ${YELLOW}Could not check for updates (no network?). Continuing...${NC}"
         fi
     else
         echo -e "  ${YELLOW}Not a git repository, skipping${NC}"
