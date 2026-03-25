@@ -252,3 +252,78 @@ When writing or fixing, use data from these sources in order of preference:
 ### X12 JSON → Simplified
 
 The 850 OrderfulJSON is the sole data source. The **simplified schema** (`<txn_type>_simplified_schema.json`) defines the allowed output structure, field names, types, and enum values.
+
+---
+
+## Rule 5: Data Safety & Guideline Constraints
+
+The JSONata must produce valid output even when the input contains unexpected data types (e.g., generated samples with lorem ipsum text in numeric fields).
+
+### 5a. Generic safety (always apply)
+
+- **Numeric fields**: Never use bare `$number()` on input-sourced values. Use a safe coercion pattern:
+  ```jsonata
+  $safeDecimal := function($val) {
+    $type($val) = "number" ? $string($val) :
+    $type($val) = "string" and $match($val, /^-?[\d.]+$/) ? $val : "0"
+  };
+  ```
+  Apply to: `quantity`, `unitPrice`, `hashTotal`, `groupControlNumber`, and any field the guideline marks as numeric (N, R, or decimal type).
+
+- **Field length**: Use `$substring($string($val), 0, MAX)` for fields where the guideline specifies a max length. Common fields:
+  - `assignedIdentification`: max 20
+  - `groupControlNumber`: max 9
+  - `transactionSetControlNumber`: max 9
+
+- **Numeric comparison**: Never `$number(a) = $number(b)` — use direct equality `a = b`. JSONata handles mixed-type comparison safely.
+
+- **Array max use**: When the guideline says `maxUse: N`, limit output arrays: `$exists($arr) ? [$arr[0..N-1]] : undefined`
+
+### 5b. Guideline-aware constraints (read from guideline JSON)
+
+Before writing the JSONata, scan the guideline JSON for these constraints and bake them in:
+
+- **Allowed qualifier codes**: For each REF/DTM/N9/ACK segment, check what codes the guideline allows. Build `$allowedXxxCodes` arrays from the guideline's `validInputs` and filter output to only those codes.
+  - Example: If guideline only allows `["CO", "IA"]` for REF01, set `$allowedRefCodes := ["CO", "IA"]`
+
+- **Max use counts**: For segments like REF, DTM, N9 text, check `maxUse` in the guideline and enforce in output.
+
+- **Undefined properties**: Only output fields that exist in the guideline. If a field like `hashTotal`, `requestReferenceNumber`, or `description` isn't defined for a segment in the guideline JSON, don't include it in the output.
+
+### 5c. Required utility functions
+
+Every JSONata MUST include these utility functions (add after `$removeEmpty` if the template doesn't already have them):
+
+```jsonata
+/* Utility: Safe decimal coercion — returns valid numeric string or "0" */
+$safeDecimal := function($val) {
+  $type($val) = "number" ? $string($val) :
+  $type($val) = "string" and $match($val, /^-?[\d.]+$/) ? $val : "0"
+};
+
+/* Utility: Truncate string to max length */
+$truncate := function($val, $max) { $substring($string($val), 0, $max) };
+```
+
+### 5d. Context field fallbacks
+
+ISA and GS header fields often depend on `$context.sender` and `$context.receiver` which may be undefined during UI testing. Every context-sourced mandatory field MUST have a fallback:
+
+- `$sender.isaIdQualifier` → fallback `"ZZ"`
+- `$sender.isaId` → fallback `"SENDER"` (also used for GS02 `applicationSendersCode`)
+- `$receiver.isaIdQualifier` → fallback `"ZZ"`
+- `$receiver.isaId` → fallback `"RECEIVER"` (also used for GS03 `applicationReceiversCode`)
+
+Pattern: `$sender.isaIdQualifier ? $sender.isaIdQualifier : "ZZ"`
+
+This ensures the JSONata produces structurally valid ISA/GS headers even when tested in the platform UI without sender/receiver context.
+
+### 5e. Loop structure compliance
+
+Before outputting fields inside a loop (ACK_loop, N1_loop, PO1_loop, etc.), verify the guideline defines those fields for that specific loop. Common issues:
+
+- **ACK_loop**: Template may output `dateTimeReference` (DTM) and product ID pairs (ACK07-28) inside ACK_loop, but many guidelines only define ACK01-ACK05. Check the guideline for `transactionSets.*.PO1_loop.*.ACK_loop` children — only output what's defined there.
+- **ISA header**: Template may include `interchangeControlStandardsIdentifier` (pre-4010 ISA11), but 4010+ guidelines use `repetitionSeparator` instead. Check the guideline for `interchangeControlHeader` children — remove fields not present.
+- **Substitute item product IDs in ACK**: Only include ACK07+ positions if the guideline defines them.
+
+**Rule**: If a field path doesn't exist in the guideline JSON, don't output it — even if the template includes it.

@@ -235,6 +235,37 @@ $result := $exists(lineItems) and $count(lineItems) > 0
 
 ---
 
+## 12. Data Coercion & Constraint Safety
+
+**Goal**: The JSONata produces valid output even when input contains unexpected data types (e.g., generated samples with lorem ipsum text in numeric fields, too many segments, invalid qualifier codes).
+
+**What to flag:**
+
+| Anti-pattern | Severity | Fix |
+|---|---|---|
+| Bare `$number($inputField)` on any input-sourced value | HIGH | Use `$safeDecimal()` or type-check first |
+| Numeric comparison via `$number(a) = $number(b)` | MEDIUM | Use direct equality `a = b` |
+| Output field not defined in guideline (e.g., `description`, `hashTotal`, `requestReferenceNumber`) | HIGH | Remove from output |
+| `$allowedRefCodes` (or similar) includes codes not in guideline `validInputs` | CRITICAL | Restrict to guideline-allowed codes only |
+| Array output can exceed guideline `maxUse` without limiting | HIGH | Add `[$arr[0..N-1]]` cap |
+| String field without `$substring` truncation when guideline has `maxLength` | MEDIUM | Add `$truncate($val, maxLen)` |
+| Missing `$safeDecimal` / `$truncate` utility functions | LOW | Add utilities after `$removeEmpty` |
+| Context-sourced mandatory field without fallback (e.g., `$sender.isaIdQualifier` used directly) | CRITICAL | Add ternary fallback: `$val ? $val : "ZZ"` |
+| Field output inside loop that guideline doesn't define for that loop (e.g., DTM in ACK_loop) | HIGH | Remove from loop output |
+| ISA `interchangeControlStandardsIdentifier` present when guideline uses `repetitionSeparator` | HIGH | Remove — 4010+ guidelines don't use this field |
+
+**How to check:** Read the guideline JSON for the current guideline set. For each output field in the JSONata:
+
+1. Verify the field path exists in the guideline — flag any output field that doesn't
+2. If the guideline specifies `validInputs` for a qualifier/code field, verify the JSONata filters to only those values
+3. If the guideline specifies `maxLength`, verify truncation is applied
+4. If the field type is numeric (N, R, decimal), verify safe coercion is used (not bare `$number()`)
+5. If the guideline specifies `maxUse` for a segment/loop, verify the output is capped
+6. For ISA/GS header fields sourced from `$context.sender`/`$context.receiver`, verify fallback values exist for when context is undefined
+7. For each loop (ACK_loop, N1_loop, etc.), verify all output children are defined in the guideline for that specific loop path
+
+---
+
 ## Severity Levels
 
 - **CRITICAL** — Will cause guideline validation errors. Wrong codes, missing mandatory fields, structural errors.
